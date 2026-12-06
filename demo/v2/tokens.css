@@ -1,0 +1,251 @@
+/* Timeline 前端优化设计稿 v2 · 设计令牌
+   基线：docs/DESIGN_SYSTEM.md 0.6.0（取值与 web/src/styles/tokens.css 一致）
+   本文件是「轻量升级层次感」提案的令牌实现，尚未合入 web/src/styles/tokens.css。
+   新增令牌在每套主题里都给出取值；标记「v2 新增」的为提案内容。 */
+
+:root {
+  color-scheme: light;
+
+  /* —— 3.1 基础与文字（与 v1 一致）—— */
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --surface-subtle: #f7f8f7;
+  --soft: #f1f3f1;
+  --soft-hover: #e7eae7;
+  --glass: rgba(255, 255, 255, 0.88);
+  --ink: #1b201e;
+  --ink-2: #59635d;
+  --ink-3: #8d968f;
+  --border: #e6e9e6;
+  --hover: #f3f5f3;
+
+  /* —— 3.2 主色、身份色与反馈色 —— */
+  --primary: #2b63f2;
+  --primary-soft: #ecf1fe;
+  --primary-hover: #1f53d8;
+  --violet: #6c5ce0;
+  --violet-soft: #f0eefb;
+  --red: #d64550;
+  --red-soft: #fbecee;
+  --green: #1f8a5c;
+  --green-soft: #e6f4ec; /* v2 新增：成功态浅底 */
+  --warning: #a8650a; /* v2 新增：警告（v1 复用红色，与错误混淆） */
+  --warning-soft: #fdf3e0; /* v2 新增 */
+  --avatar-bg: #e2e8e3;
+  --avatar-fg: #37503f;
+
+  /* —— 3.3 主按钮 —— */
+  --btn-bg: #1f2328;
+  --btn-fg: #ffffff;
+  --btn-hover: #32383f;
+  --danger-bg: #c9333f; /* v2 新增：危险实心按钮 */
+  --danger-bg-hover: #b02a35; /* v2 新增 */
+  --danger-fg: #ffffff; /* v2 新增 */
+
+  /* —— 覆盖层与媒体 —— */
+  --overlay: rgba(15, 20, 18, 0.46);
+  --on-media: #ffffff;
+  --on-media-soft: rgba(255, 255, 255, 0.16);
+  --media-bg: #000000;
+
+  /* —— v2 新增：层次（四级阴影 + 焦点环）—— */
+  --shadow-rgb: 16 24 40;
+  --shadow-card: 0 1px 2px rgb(var(--shadow-rgb) / 0.06), 0 1px 1px rgb(var(--shadow-rgb) / 0.03);
+  --shadow-raised: 0 6px 16px -4px rgb(var(--shadow-rgb) / 0.1), 0 2px 6px -2px rgb(var(--shadow-rgb) / 0.06);
+  --shadow-pop: 0 14px 34px -8px rgb(var(--shadow-rgb) / 0.2), 0 4px 10px -4px rgb(var(--shadow-rgb) / 0.08);
+  --shadow-modal: 0 28px 70px -16px rgb(var(--shadow-rgb) / 0.32), 0 10px 24px -10px rgb(var(--shadow-rgb) / 0.14);
+  --ring: 0 0 0 3px var(--primary-soft);
+  --ring-danger: 0 0 0 3px var(--red-soft);
+
+  /* —— v2 新增：圆角 —— */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 12px;
+  --r-xl: 14px;
+  --r-2xl: 18px;
+  --r-full: 999px;
+
+  /* —— v2 新增：间距（4px 基准）—— */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+
+  /* —— v2 新增：动效 —— */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-std: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 260ms;
+
+  /* —— v2 新增：层级 —— */
+  --z-sticky: 10;
+  --z-nav: 30;
+  --z-pop: 40;
+  --z-dialog: 50;
+  --z-toast: 60;
+
+  /* —— 字体与布局 —— */
+  --font: -apple-system, 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --side-w: 236px;
+  --shell-gap: 20px;
+  --m-top-h: 50px;
+  --m-tab-h: 58px;
+  --pt-h: 52px; /* 原型控制条高度，不属于设计 */
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0d1117;
+  --surface: #151b23;
+  --surface-subtle: #1c2128;
+  --soft: #21262d;
+  --soft-hover: #2a313a;
+  --glass: rgba(21, 27, 35, 0.86);
+  --ink: #f0f6fc;
+  --ink-2: #9198a1;
+  --ink-3: #6e7681;
+  --border: #3d444d;
+  --hover: #21262d;
+  --primary: #4493f8;
+  --primary-soft: rgba(68, 147, 248, 0.15);
+  --primary-hover: #5fa8ff;
+  --violet: #a78bfa;
+  --violet-soft: rgba(139, 110, 240, 0.18);
+  --red: #f85149;
+  --red-soft: rgba(248, 81, 73, 0.15);
+  --green: #3fb950;
+  --green-soft: rgba(63, 185, 80, 0.15);
+  --warning: #d29922;
+  --warning-soft: rgba(210, 153, 34, 0.16);
+  --avatar-bg: #2a313a;
+  --avatar-fg: #c9d1d9;
+  --btn-bg: #f0f6fc;
+  --btn-fg: #0d1117;
+  --btn-hover: #ffffff;
+  --danger-bg: #c9333f;
+  --danger-bg-hover: #db4651;
+  --danger-fg: #ffffff;
+  --overlay: rgba(1, 4, 9, 0.62);
+  --shadow-rgb: 0 0 0;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), inset 0 1px 0 rgb(255 255 255 / 0.03);
+  --shadow-raised: 0 8px 20px -6px rgb(0 0 0 / 0.55), 0 2px 6px -2px rgb(0 0 0 / 0.4);
+  --shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 0.7), 0 4px 12px -4px rgb(0 0 0 / 0.5);
+  --shadow-modal: 0 32px 80px -16px rgb(0 0 0 / 0.8), 0 12px 28px -10px rgb(0 0 0 / 0.6);
+}
+
+html[data-theme='eva-01'] {
+  color-scheme: dark;
+  --bg: #131019;
+  --surface: #1a1524;
+  --surface-subtle: #201a2c;
+  --soft: #251e33;
+  --soft-hover: #2f2643;
+  --glass: rgba(26, 21, 36, 0.86);
+  --ink: #efeaf8;
+  --ink-2: #a89bc4;
+  --ink-3: #7c6f99;
+  --border: #372c4f;
+  --hover: #251e33;
+  --primary: #8b63e8;
+  --primary-soft: rgba(139, 99, 232, 0.16);
+  --primary-hover: #a480f0;
+  --violet: #b79bf5;
+  --violet-soft: rgba(139, 99, 232, 0.18);
+  --red: #f85149;
+  --red-soft: rgba(248, 81, 73, 0.15);
+  --green: #9fe32e;
+  --green-soft: rgba(159, 227, 46, 0.14);
+  --warning: #e3b341;
+  --warning-soft: rgba(227, 179, 65, 0.15);
+  --avatar-bg: #2f2643;
+  --avatar-fg: #d6cbee;
+  --btn-bg: #efeaf8;
+  --btn-fg: #131019;
+  --btn-hover: #ffffff;
+  --danger-bg: #c9333f;
+  --danger-bg-hover: #db4651;
+  --danger-fg: #ffffff;
+  --overlay: rgba(8, 5, 14, 0.62);
+  --shadow-rgb: 0 0 0;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.03);
+  --shadow-raised: 0 8px 20px -6px rgb(0 0 0 / 0.6), 0 2px 6px -2px rgb(0 0 0 / 0.45);
+  --shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 0.75), 0 4px 12px -4px rgb(0 0 0 / 0.5);
+  --shadow-modal: 0 32px 80px -16px rgb(0 0 0 / 0.85), 0 12px 28px -10px rgb(0 0 0 / 0.6);
+}
+
+html[data-theme='eva-rei'] {
+  color-scheme: light;
+  --bg: #eef3f7;
+  --surface: #ffffff;
+  --surface-subtle: #f4f8fa;
+  --soft: #e9f0f4;
+  --soft-hover: #dbe6ec;
+  --glass: rgba(255, 255, 255, 0.88);
+  --ink: #1d2a33;
+  --ink-2: #5c6d78;
+  --ink-3: #8b9aa4;
+  --border: #dfe7ec;
+  --hover: #eff4f7;
+  --primary: #4d7fa3;
+  --primary-soft: #e7f0f6;
+  --primary-hover: #3d6c8e;
+  --violet: #6f87c9;
+  --violet-soft: #e9edf8;
+  --red: #c9455e;
+  --red-soft: #faecef;
+  --green: #2f7f70;
+  --green-soft: #e2f0ed;
+  --warning: #a8731f;
+  --warning-soft: #f8f0df;
+  --avatar-bg: #dfe7ec;
+  --avatar-fg: #3c5361;
+  --btn-bg: #24343e;
+  --btn-fg: #ffffff;
+  --btn-hover: #354853;
+  --danger-bg: #b93a52;
+  --danger-bg-hover: #a53148;
+  --danger-fg: #ffffff;
+  --overlay: rgba(18, 30, 40, 0.46);
+  --shadow-rgb: 24 44 60;
+}
+
+html[data-theme='eva-asuka'] {
+  color-scheme: light;
+  --bg: #faf4ee;
+  --surface: #ffffff;
+  --surface-subtle: #fdf6f0;
+  --soft: #f6ece1;
+  --soft-hover: #eeddcb;
+  --glass: rgba(255, 255, 255, 0.88);
+  --ink: #2b1d15;
+  --ink-2: #6f5a4b;
+  --ink-3: #9d8571;
+  --border: #ecdfd0;
+  --hover: #f9efe4;
+  --primary: #d8433c;
+  --primary-soft: #fdecea;
+  --primary-hover: #b7342e;
+  --violet: #dd7a33;
+  --violet-soft: #fdf0e4;
+  --red: #b3234b;
+  --red-soft: #f9e8ee;
+  --green: #5f8a2e;
+  --green-soft: #eef3e2;
+  --warning: #a8650a;
+  --warning-soft: #fbf0dc;
+  --avatar-bg: #f0e0cf;
+  --avatar-fg: #6d4a30;
+  --btn-bg: #2b211a;
+  --btn-fg: #ffffff;
+  --btn-hover: #40332a;
+  --danger-bg: #b3234b;
+  --danger-bg-hover: #9c1d41;
+  --danger-fg: #ffffff;
+  --overlay: rgba(40, 26, 16, 0.46);
+  --shadow-rgb: 64 36 20;
+}

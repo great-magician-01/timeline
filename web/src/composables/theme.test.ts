@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 interface StubbedDom {
   documentStub: {
-    documentElement: { getAttribute: ReturnType<typeof vi.fn>; setAttribute: ReturnType<typeof vi.fn> }
+    documentElement: {
+      getAttribute: ReturnType<typeof vi.fn>
+      setAttribute: ReturnType<typeof vi.fn>
+      classList: { add: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> }
+    }
     createElement: () => Record<string, never>
   }
   localStorageStub: { getItem: ReturnType<typeof vi.fn>; setItem: ReturnType<typeof vi.fn> }
@@ -15,6 +19,7 @@ function stubDom(initialTheme: string | null, throwOnSet = false): StubbedDom {
     documentElement: {
       getAttribute: vi.fn(() => initialTheme),
       setAttribute: vi.fn(),
+      classList: { add: vi.fn(), remove: vi.fn() },
     },
     // vue 的 runtime-dom 在模块初始化时会 document.createElement('template')，
     // node 环境下补一个最小实现避免误入 DOM 缺失分支。
@@ -67,6 +72,20 @@ describe('theme 切换', () => {
     expect(theme.value).toBe('eva-asuka')
     expect(documentStub.documentElement.setAttribute).toHaveBeenCalledWith('data-theme', 'eva-asuka')
     expect(localStorageStub.setItem).toHaveBeenCalledWith('tl-theme', 'eva-asuka')
+  })
+
+  it('切换时短暂开启颜色过渡类，220ms 后移除', async () => {
+    vi.useFakeTimers()
+    const { mod, documentStub } = await loadTheme('light')
+    const { setTheme } = mod.useTheme()
+
+    setTheme('dark')
+    expect(documentStub.documentElement.classList.add).toHaveBeenCalledWith('tl-theme-switch')
+    expect(documentStub.documentElement.classList.remove).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(220)
+    expect(documentStub.documentElement.classList.remove).toHaveBeenCalledWith('tl-theme-switch')
+    vi.useRealTimers()
   })
 
   it('localStorage 写入失败被忽略，不影响切换', async () => {

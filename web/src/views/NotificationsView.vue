@@ -9,8 +9,10 @@ import type { Notification, NotificationType } from '../api/types'
 import AlertNote from '../components/AlertNote.vue'
 import AppIcon from '../components/AppIcon.vue'
 import EmptyState from '../components/EmptyState.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import { useCursorList } from '../composables/useCursorList'
+import { useToast } from '../composables/useToast'
 import { refreshUnreadCount } from '../stores/notifications'
 import { ui } from '../styles/ui'
 import { relativeTime, timeTitle } from '../utils/format'
@@ -46,6 +48,7 @@ const TYPE_OPTIONS: { value: NotificationType; label: string }[] = [
 ]
 
 const router = useRouter()
+const toast = useToast()
 const filter = ref<NotificationFilter>('all')
 const typeFilter = ref<NotificationType | ''>('')
 
@@ -102,24 +105,14 @@ function openNotification(item: Notification): void {
   }
 }
 
-async function handleClick(item: Notification): Promise<void> {
-  if (busy.value) return
+/** 点击即跳转并标记已读：标记在后台进行，失败时提示，不阻塞跳转 */
+function handleClick(item: Notification): void {
   notice.value = ''
-  if (item.is_read) {
-    openNotification(item)
-    return
-  }
-  busy.value = true
-  try {
-    await markNotificationRead(item.id)
+  if (!item.is_read) {
     markReadLocally(item.id)
-    void refreshUnreadCount()
-  } catch (err) {
-    notice.value = errorMessage(err)
-    busy.value = false
-    return
-  } finally {
-    busy.value = false
+    void markNotificationRead(item.id)
+      .then(() => refreshUnreadCount())
+      .catch((err: unknown) => toast.error(errorMessage(err)))
   }
   openNotification(item)
 }
@@ -132,6 +125,7 @@ async function markAll(): Promise<void> {
     await markAllNotificationsRead()
     await reload()
     void refreshUnreadCount()
+    toast.success('已全部标为已读')
   } catch (err) {
     notice.value = errorMessage(err)
   } finally {
@@ -176,9 +170,20 @@ async function markAll(): Promise<void> {
 
       <AlertNote v-if="notice" kind="error">{{ notice }}</AlertNote>
 
-      <p v-if="loading" :class="[ui.card, ui.loadingRow]">
-        <span :class="[ui.spinner]" aria-hidden="true"></span> 加载中…
-      </p>
+      <section v-if="loading" :class="ui.card" aria-hidden="true">
+        <div
+          v-for="index in 6"
+          :key="index"
+          class="flex items-start gap-3 border-b border-solid border-border px-4 py-3 last:border-b-0"
+        >
+          <SkeletonBlock shape="avatar" class="size-8" />
+          <div class="grid flex-1 gap-[7px]">
+            <SkeletonBlock class="w-[40%]" />
+            <SkeletonBlock class="w-[70%]" />
+            <SkeletonBlock class="w-[18%]" />
+          </div>
+        </div>
+      </section>
 
       <template v-else-if="error && items.length === 0">
         <AlertNote kind="error">{{ error }}</AlertNote>
@@ -198,9 +203,8 @@ async function markAll(): Promise<void> {
             v-for="item in items"
             :key="item.id"
             type="button"
-            class="flex w-full items-start gap-3 border-b border-solid border-border px-4 py-3 text-left text-ink last:border-b-0 hover-not-disabled:bg-hover disabled:cursor-progress"
+            class="flex w-full items-start gap-3 border-b border-solid border-border px-4 py-3 text-left text-ink last:border-b-0 hover:bg-hover"
             :class="!item.is_read && 'bg-primary-soft'"
-            :disabled="busy"
             @click="handleClick(item)"
           >
             <UserAvatar :user="item.actor" size="sm" />

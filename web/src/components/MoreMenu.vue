@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 通用“更多”下拉菜单：幽灵图标触发 + 右对齐浮层，菜单项由调用方通过默认插槽提供。
+// 通用下拉菜单：默认是“更多”幽灵图标触发，也可通过 trigger 插槽自绘触发按钮（如可见性胶囊）。
 // 交互与 PostActionMenu 一致：点击菜单外任意位置或按 Esc 收起，Esc 收起后焦点回到触发按钮。
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
@@ -20,9 +20,25 @@ const trigger = ref<HTMLButtonElement | null>(null)
 const itemClass =
   'flex items-center gap-2 rounded-[8px] px-[10px] py-[7px] text-left text-[13.5px] text-ink hover:bg-hover hover:no-underline'
 
+function toggle(): void {
+  open.value = !open.value
+}
+
 function isInside(event: Event): boolean {
   const element = root.value
   return element !== null && event.target instanceof Node && element.contains(event.target)
+}
+
+/** 自绘触发按钮时没有 ref，退回根节点里第一个可聚焦元素（文档顺序上就是触发按钮） */
+function focusTrigger(): void {
+  if (trigger.value) {
+    trigger.value.focus()
+    return
+  }
+  const first = root.value?.querySelector<HTMLElement>(
+    'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+  )
+  first?.focus()
 }
 
 function onDocumentPointerDown(event: PointerEvent): void {
@@ -33,7 +49,7 @@ function onDocumentKeydown(event: KeyboardEvent): void {
   if (!open.value || event.key !== 'Escape') return
   open.value = false
   // Esc 收起后把焦点交还触发按钮，键盘用户不会丢失位置
-  trigger.value?.focus()
+  focusTrigger()
 }
 
 onMounted(() => {
@@ -49,20 +65,22 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="root" class="relative">
-    <button
-      ref="trigger"
-      type="button"
-      :aria-label="label"
-      :aria-expanded="open"
-      :title="label"
-      class="flex size-[34px] items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink"
-      @click="open = !open"
-    >
-      <AppIcon name="more" :size="18" />
-    </button>
+    <slot name="trigger" :toggle="toggle" :open="open">
+      <button
+        ref="trigger"
+        type="button"
+        :aria-label="label"
+        :aria-expanded="open"
+        :title="label"
+        class="flex size-[34px] items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink"
+        @click="toggle"
+      >
+        <AppIcon name="more" :size="18" />
+      </button>
+    </slot>
     <div
       v-if="open"
-      class="absolute top-[38px] right-0 z-20 grid min-w-[160px] rounded-[10px] border border-solid border-border bg-surface p-[6px] shadow-[var(--shadow-pop)]"
+      class="absolute top-[38px] right-0 z-20 grid min-w-[160px] rounded-[10px] border border-solid border-border bg-surface p-[6px] shadow-pop"
       @click="open = false"
     >
       <slot :item-class="itemClass" />

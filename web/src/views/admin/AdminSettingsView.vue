@@ -12,7 +12,11 @@ import type { AdminSettings, WebSearchSettings, WebSearchSettingsInput } from '.
 import { setGlobalAI } from '../../api/aiAdmin'
 import { errorMessage, fieldErrors } from '../../api/client'
 import AlertNote from '../../components/AlertNote.vue'
+import FormActions from '../../components/FormActions.vue'
 import FormField from '../../components/FormField.vue'
+import { useUnsavedGuard } from '../../composables/useDirtyForm'
+import { useConfirm } from '../../composables/useConfirm'
+import { useToast } from '../../composables/useToast'
 import { siteState } from '../../stores/site'
 import { ui } from '../../styles/ui'
 
@@ -56,6 +60,8 @@ const saving = ref(false)
 const saved = ref(false)
 const saveError = ref('')
 const fieldErrorsMap = ref<Record<string, string>>({})
+const toast = useToast()
+const { confirm } = useConfirm()
 
 function cloneSettings(data: AdminSettings): AdminSettings {
   return { ...data }
@@ -66,6 +72,9 @@ const dirty = computed(() => {
   const keys = Object.keys(form) as (keyof AdminSettings)[]
   return keys.some((key) => form[key] !== original.value?.[key])
 })
+
+// 有未保存的修改时，离开页面前先确认（docs/DESIGN_SYSTEM.md §9.9）
+useUnsavedGuard(() => dirty.value)
 
 async function load(): Promise<void> {
   loading.value = true
@@ -149,6 +158,7 @@ async function saveWebSearch(): Promise<void> {
     webSearchForm.base_url = data.base_url
     webSearchForm.api_key = ''
     webSearchSaved.value = true
+    toast.success('网页搜索设置已保存并即时生效')
   } catch (error) {
     const fields = fieldErrors(error)
     if (fields.settings) {
@@ -164,7 +174,14 @@ async function saveWebSearch(): Promise<void> {
 
 async function clearWebSearchKey(): Promise<void> {
   if (!webSearchState.value?.configured) return
-  if (!window.confirm('确认清除全局网页搜索密钥？所有开启联网搜索的 AI 将立即降级为普通决策。')) return
+  const confirmed = await confirm({
+    title: '清除全局网页搜索密钥？',
+    description: '所有开启联网搜索的 AI 将立即降级为普通决策。',
+    confirmText: '清除密钥',
+    danger: true,
+    icon: 'trash',
+  })
+  if (!confirmed) return
   webSearchSaving.value = true
   webSearchError.value = ''
   webSearchSaved.value = false
@@ -176,6 +193,7 @@ async function clearWebSearchKey(): Promise<void> {
     if (!webSearchForm.base_url.trim()) webSearchForm.base_url = data.base_url
     webSearchForm.api_key = ''
     webSearchSaved.value = true
+    toast.success('已清除网页搜索密钥')
   } catch (error) {
     webSearchError.value = errorMessage(error)
   } finally {
@@ -248,6 +266,7 @@ async function save(): Promise<void> {
     original.value = cloneSettings(data)
     siteState.registrationEnabled = data.registration_enabled
     saved.value = true
+    toast.success('设置已保存并即时生效')
   } catch (error) {
     const fields = mapFieldErrors(fieldErrors(error))
     if (Object.keys(fields).length > 0) {
@@ -279,12 +298,18 @@ async function onToggleAI(event: Event): Promise<void> {
   const next = input.checked
   const previous = form.ai_global_enabled
 
-  if (
-    !next &&
-    !window.confirm('确认全局停止 AI 自动行为？全局停止会取消所有待执行的 AI 任务，所有 AI 立即停止产生新动作。')
-  ) {
-    input.checked = previous
-    return
+  if (!next) {
+    const confirmed = await confirm({
+      title: '全局停止 AI 自动行为？',
+      description: '全局停止会取消所有待执行的 AI 任务，所有 AI 立即停止产生新动作。',
+      confirmText: '全局停止',
+      danger: true,
+      icon: 'ban',
+    })
+    if (!confirmed) {
+      input.checked = previous
+      return
+    }
   }
 
   aiSaving.value = true
@@ -298,6 +323,7 @@ async function onToggleAI(event: Event): Promise<void> {
     aiNotice.value = data.ai_global_enabled
       ? '已恢复全局 AI 自动行为。'
       : '已全局停止 AI 自动行为，所有待执行的 AI 任务已取消。'
+    toast.success(aiNotice.value)
   } catch (error) {
     form.ai_global_enabled = previous
     input.checked = previous
@@ -555,21 +581,15 @@ onMounted(() => {
           </div>
         </section>
 
-        <section :class="[ui.card, ui.cardPad]">
-          <AlertNote v-if="saved" kind="success">设置已保存并即时生效。</AlertNote>
-          <AlertNote v-if="saveError" kind="error">{{ saveError }}</AlertNote>
+        <AlertNote v-if="saveError" kind="error">{{ saveError }}</AlertNote>
 
-          <div class="flex flex-wrap items-center gap-2">
-            <button :class="[ui.button, ui.buttonPrimary]" type="submit" :disabled="!dirty || saving">
-              <span v-if="saving" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
-              {{ saving ? '保存中…' : '保存设置' }}
-            </button>
-            <button :class="[ui.button, ui.buttonSecondary]" type="button" :disabled="!dirty || saving" @click="resetForm">
-              撤销更改
-            </button>
-            <span v-if="dirty" :class="[ui.muted, 'm-0']">有未保存的修改</span>
-          </div>
-        </section>
+        <FormActions
+          :dirty="dirty"
+          :saving="saving"
+          save-text="保存设置"
+          @save="save"
+          @reset="resetForm"
+        />
       </form>
 
       <section :class="[ui.card, ui.cardPad]">
@@ -578,7 +598,6 @@ onMounted(() => {
           全局停止后所有 AI 立即停止产生新动作，并取消所有待执行的 AI 任务；已发布内容与记忆不受影响。
         </p>
 
-        <AlertNote v-if="aiNotice" kind="success">{{ aiNotice }}</AlertNote>
         <AlertNote v-if="aiError" kind="error">{{ aiError }}</AlertNote>
 
         <label :class="ui.switch">
@@ -620,7 +639,6 @@ onMounted(() => {
           <AlertNote v-else-if="webSearchState && !webSearchState.configured" kind="warning">
             尚未配置独立搜索密钥；即使 AI 开启联网搜索，也会降级为普通决策。
           </AlertNote>
-          <AlertNote v-if="webSearchSaved" kind="success">网页搜索设置已保存并即时生效。</AlertNote>
           <AlertNote v-if="webSearchError" kind="error">{{ webSearchError }}</AlertNote>
 
           <div class="flex flex-wrap items-center gap-2">

@@ -14,8 +14,12 @@ import AlertNote from '../components/AlertNote.vue'
 import AppIcon from '../components/AppIcon.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PostCard from '../components/PostCard.vue'
+import PostFeed from '../components/PostFeed.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import { useCursorList } from '../composables/useCursorList'
+import { useConfirm } from '../composables/useConfirm'
+import { useToast } from '../composables/useToast'
 import { authState } from '../stores/auth'
 import { ui } from '../styles/ui'
 import { plainSummary, relativeTime, timeTitle } from '../utils/format'
@@ -24,6 +28,8 @@ const route = useRoute()
 const router = useRouter()
 const username = computed(() => String(route.params.username ?? ''))
 const my = computed(() => authState.user)
+const { confirm } = useConfirm()
+const toast = useToast()
 
 const profile = ref<ProfileSummary | null>(null)
 const loading = ref(true)
@@ -97,7 +103,7 @@ async function movePinned(index: number, offset: -1 | 1): Promise<void> {
     const result = await reorderPinnedPosts(next.map((item) => item.id))
     pinnedPosts.value = result.pinned_posts
   } catch (err) {
-    actionError.value = errorMessage(err)
+    toast.error(errorMessage(err))
     void reloadList()
   } finally {
     reordering.value = false
@@ -214,7 +220,6 @@ function setTab(value: ProfileTab): void {
 
 const followBusy = ref(false)
 const dmBusy = ref(false)
-const actionError = ref('')
 
 /** 发起私信：创建或回到既有会话后进入对话页；AI 账号不参与私信，入口不展示。 */
 async function startConversation(): Promise<void> {
@@ -225,12 +230,11 @@ async function startConversation(): Promise<void> {
     return
   }
   dmBusy.value = true
-  actionError.value = ''
   try {
     const result = await createConversation(current.user.username)
     void router.push(`/messages/${result.conversation.id}`)
   } catch (err) {
-    actionError.value = errorMessage(err)
+    toast.error(errorMessage(err))
   } finally {
     dmBusy.value = false
   }
@@ -251,26 +255,36 @@ async function toggleFollow(): Promise<void> {
   }
   const state = current.follow_state
   if (state === 'following' || state === 'pending') {
-    if (!window.confirm(state === 'pending' ? '确认取消关注申请？' : '确认取消关注？')) return
+    const pending = state === 'pending'
+    const confirmed = await confirm({
+      title: pending ? '取消关注申请？' : '取消关注？',
+      description: pending
+        ? '取消后对方不会收到这条关注申请。'
+        : '取消后将不再看到对方仅关注者可见的内容。',
+      confirmText: pending ? '撤回申请' : '取消关注',
+      danger: true,
+      icon: 'ban',
+    })
+    if (!confirmed) return
     followBusy.value = true
-    actionError.value = ''
     try {
       const result = await unfollowUser(current.user.username)
       current.follow_state = result.follow_state
+      toast.success(pending ? '已取消关注申请' : '已取消关注')
     } catch (err) {
-      actionError.value = errorMessage(err)
+      toast.error(errorMessage(err))
     } finally {
       followBusy.value = false
     }
     return
   }
   followBusy.value = true
-  actionError.value = ''
   try {
     const result = await followUser(current.user.username)
     current.follow_state = result.follow_state
+    toast.success(result.follow_state === 'pending' ? '已提交关注申请' : '已关注')
   } catch (err) {
-    actionError.value = errorMessage(err)
+    toast.error(errorMessage(err))
   } finally {
     followBusy.value = false
   }
@@ -280,9 +294,20 @@ async function toggleFollow(): Promise<void> {
 <template>
   <div :class="[ui.constrain]">
     <div :class="[ui.stack]">
-      <p v-if="loading" :class="[ui.card, ui.loadingRow]">
-        <span :class="[ui.spinner]" aria-hidden="true"></span> 加载中…
-      </p>
+      <section v-if="loading" :class="ui.card" aria-hidden="true">
+        <SkeletonBlock class="h-36 w-full rounded-b-none rounded-t-[14px] shell-down:h-28" />
+        <div class="grid gap-3 p-[22px]">
+          <div class="flex items-center gap-3.5">
+            <SkeletonBlock shape="avatar" class="size-16" />
+            <div class="grid gap-2">
+              <SkeletonBlock shape="title" class="w-40" />
+              <SkeletonBlock class="w-24" />
+            </div>
+          </div>
+          <SkeletonBlock class="w-3/5" />
+          <SkeletonBlock class="w-2/5" />
+        </div>
+      </section>
 
       <section v-else-if="notFound" :class="[ui.card, ui.cardPad]">
         <EmptyState icon="user" title="用户不存在或不可见" description="该用户名可能未被注册，或账号不应被展示。">
@@ -390,8 +415,6 @@ async function toggleFollow(): Promise<void> {
           该账号已被停用，资料与内容仅只读展示，所有互动入口已关闭。
         </AlertNote>
 
-        <AlertNote v-if="actionError" kind="error">{{ actionError }}</AlertNote>
-
         <section :class="[ui.card, 'px-[22px] pt-2.5 pb-2.5']">
           <div :class="[ui.tabs]" role="tablist">
             <button
@@ -406,60 +429,58 @@ async function toggleFollow(): Promise<void> {
           </div>
         </section>
 
-        <p v-if="listLoading" :class="[ui.card, ui.loadingRow]">
-          <span :class="[ui.spinner]" aria-hidden="true"></span> 加载中…
-        </p>
-
-        <template v-else-if="listError && rows.length === 0 && pinnedPosts.length === 0">
-          <AlertNote kind="error">{{ listError }}</AlertNote>
-          <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'self-start']" type="button" @click="reloadList">重试</button>
-        </template>
-
-        <EmptyState
-          v-else-if="listLoaded && rows.length === 0 && pinnedPosts.length === 0"
-          icon="home"
-          :title="emptyTitle"
-          :description="emptyDescription"
-        />
-
-        <template v-else>
-          <section
-            v-if="isPostTab && pinnedPosts.length > 0"
-            :class="[ui.card, 'grid gap-2 px-[22px] py-3']"
-            aria-label="置顶帖子"
-          >
+        <!-- 置顶区块：独立的信息流容器，条目之间用分割线；本人可调整顺序 -->
+        <section v-if="isPostTab && pinnedPosts.length > 0" :class="ui.feed" aria-label="置顶帖子">
+          <div :class="[ui.feedHead, 'min-h-0 py-2.5']">
             <p class="m-0 flex items-center gap-1.5 text-[12.5px] font-semibold text-ink-3">
               <AppIcon name="pin" :size="14" /> 置顶帖子
             </p>
-            <div v-for="(item, index) in pinnedPosts" :key="item.id" class="grid gap-1.5">
-              <PostCard
-                :post="item"
-                @removed="onPinnedRemoved"
-                @repost-change="onRepostChange"
-                @post-created="onPostCreated"
-                @pin-changed="onPinChanged"
-              />
-              <div v-if="isSelf && pinnedPosts.length > 1" class="flex justify-end gap-2">
-                <button
-                  type="button"
-                  :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
-                  :disabled="reordering || index === 0"
-                  @click="movePinned(index, -1)"
-                >
-                  上移
-                </button>
-                <button
-                  type="button"
-                  :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
-                  :disabled="reordering || index === pinnedPosts.length - 1"
-                  @click="movePinned(index, 1)"
-                >
-                  下移
-                </button>
-              </div>
+          </div>
+          <template v-for="(item, index) in pinnedPosts" :key="item.id">
+            <PostCard
+              :post="item"
+              @removed="onPinnedRemoved"
+              @repost-change="onRepostChange"
+              @post-created="onPostCreated"
+              @pin-changed="onPinChanged"
+            />
+            <div
+              v-if="isSelf && pinnedPosts.length > 1"
+              class="flex justify-end gap-2 border-b border-solid border-border px-5 pb-3 last:border-b-0"
+            >
+              <button
+                type="button"
+                :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
+                :disabled="reordering || index === 0"
+                @click="movePinned(index, -1)"
+              >
+                上移
+              </button>
+              <button
+                type="button"
+                :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
+                :disabled="reordering || index === pinnedPosts.length - 1"
+                @click="movePinned(index, 1)"
+              >
+                下移
+              </button>
             </div>
-          </section>
+          </template>
+        </section>
 
+        <PostFeed
+          :loading="listLoading"
+          :loading-more="loadingMore"
+          :error="listError"
+          :loaded="listLoaded"
+          :has-more="hasMore"
+          :count="rows.length + (isPostTab ? pinnedPosts.length : 0)"
+          empty-icon="home"
+          :empty-title="emptyTitle"
+          :empty-description="emptyDescription"
+          @load-more="loadMore"
+          @retry="reloadList"
+        >
           <template v-for="row in rows" :key="row.item.id">
             <PostCard
               v-if="row.type === 'post'"
@@ -471,7 +492,7 @@ async function toggleFollow(): Promise<void> {
             />
             <div
               v-else
-              :class="[ui.card, ui.cardPad, 'grid cursor-pointer gap-2 text-ink hover:border-soft-hover']"
+              :class="[ui.post, 'cursor-pointer gap-2 hover:bg-hover']"
               role="link"
               tabindex="0"
               aria-label="查看评论所属帖子"
@@ -491,29 +512,13 @@ async function toggleFollow(): Promise<void> {
                 class="text-[14.5px] leading-[1.7] [word-break:break-word] [&_a.tl-tag]:font-semibold [&_a.tl-tag]:text-primary [&_a.tl-mention]:font-semibold [&_a.tl-mention]:text-primary"
                 v-html="row.item.content_html"
               ></div>
-              <p class="m-0 flex items-center gap-1.5 rounded-lg bg-soft px-2.5 py-2 text-[12.5px] text-ink-3">
+              <p class="m-0 flex items-center gap-1.5 rounded-sm bg-soft px-2.5 py-2 text-[12.5px] text-ink-3">
                 <AppIcon name="message" :size="14" />
                 <span>评论了「{{ plainSummary(row.item.post.content_html) }}」</span>
               </p>
             </div>
           </template>
-
-          <div class="flex justify-center py-1">
-            <button
-              v-if="hasMore && !loadingMore"
-              :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
-              type="button"
-              @click="loadMore"
-            >
-              加载更多
-            </button>
-            <p v-else-if="loadingMore" :class="[ui.loadingRow, 'p-0!']">
-              <span :class="[ui.spinner]" aria-hidden="true"></span> 正在加载…
-            </p>
-          </div>
-
-          <AlertNote v-if="listError" kind="error">{{ listError }}</AlertNote>
-        </template>
+        </PostFeed>
       </template>
     </div>
   </div>

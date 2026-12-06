@@ -20,6 +20,7 @@ import AppIcon from '../components/AppIcon.vue'
 import EmptyState from '../components/EmptyState.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import { useBackNavigation } from '../composables/useBackNavigation'
+import { useConfirm } from '../composables/useConfirm'
 import { authState } from '../stores/auth'
 import { ui } from '../styles/ui'
 
@@ -28,6 +29,7 @@ const router = useRouter()
 const groupId = computed(() => String(route.params.groupId ?? ''))
 const me = computed(() => authState.user)
 const { goBack } = useBackNavigation('/groups')
+const { confirm } = useConfirm()
 
 const group = ref<GroupConversation | null>(null)
 const members = ref<GroupMember[]>([])
@@ -133,22 +135,38 @@ function invite(): void {
   }, '')
 }
 
-function kick(member: GroupMember): void {
-  if (!window.confirm(`把 ${member.user.nickname || member.user.username} 移出群聊？`)) return
+async function kick(member: GroupMember): Promise<void> {
+  const name = member.user.nickname || member.user.username
+  const confirmed = await confirm({
+    title: `把 ${name} 移出群聊？`,
+    description: '移出后对方不再接收新消息，历史消息仍可查看。',
+    confirmText: '移出',
+    danger: true,
+    icon: 'user',
+  })
+  if (!confirmed) return
   void run(async () => {
     await removeMember(groupId.value, member.user.id)
     members.value = members.value.filter((entry) => entry.user.id !== member.user.id)
     const detail = await getGroup(groupId.value)
     group.value = detail.group
-  }, '')
+  }, '成员已移出群聊。')
 }
 
-function transfer(member: GroupMember): void {
-  if (!window.confirm(`把群主转让给 ${member.user.nickname || member.user.username}？转让后你将变为普通成员。`)) return
+async function transfer(member: GroupMember): Promise<void> {
+  const name = member.user.nickname || member.user.username
+  const confirmed = await confirm({
+    title: `把群主转让给 ${name}？`,
+    description: '转让后你将变为普通成员，不能再解散群聊。',
+    confirmText: '转让群主',
+    danger: true,
+    icon: 'shield',
+  })
+  if (!confirmed) return
   void run(async () => {
     await transferOwner(groupId.value, member.user.id)
     reload()
-  }, '')
+  }, '群主已转让。')
 }
 
 function submitRename(): void {
@@ -160,16 +178,30 @@ function submitRename(): void {
   }, '群名称已更新。')
 }
 
-function leave(): void {
-  if (!window.confirm('退出这个群？退出后不再接收新消息。')) return
+async function leave(): Promise<void> {
+  const confirmed = await confirm({
+    title: '退出这个群？',
+    description: '退出后不再接收新消息，历史消息仍可查看。',
+    confirmText: '退出群聊',
+    danger: true,
+    icon: 'logout',
+  })
+  if (!confirmed) return
   void run(async () => {
     await leaveGroup(groupId.value)
     router.push('/groups')
   }, '')
 }
 
-function dissolve(): void {
-  if (!window.confirm('解散这个群？群将变为只读，全部成员都会看到「已解散」。')) return
+async function dissolve(): Promise<void> {
+  const confirmed = await confirm({
+    title: '解散这个群？',
+    description: '群将变为只读，全部成员都会看到「已解散」。此操作不可撤销。',
+    confirmText: '解散群聊',
+    danger: true,
+    icon: 'ban',
+  })
+  if (!confirmed) return
   void run(async () => {
     await dissolveGroup(groupId.value)
     router.push('/groups')
@@ -269,17 +301,10 @@ watch(groupId, () => void load(++loadSeq), { immediate: true })
                 </button>
               </div>
             </form>
+            <!-- 群主不能直接退出：只提供解散，转让在成员列表里完成 -->
             <div class="flex flex-wrap justify-end gap-2 border-t border-solid border-border pt-3">
               <button
-                :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
-                type="button"
-                :disabled="busy"
-                @click="leave"
-              >
-                转让后退出 / 直接退出需先转让
-              </button>
-              <button
-                :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
+                :class="[ui.button, ui.buttonDanger, ui.buttonSmall]"
                 type="button"
                 :disabled="busy"
                 @click="dissolve"
@@ -298,7 +323,7 @@ watch(groupId, () => void load(++loadSeq), { immediate: true })
           <div class="flex items-center justify-between gap-2">
             <p class="m-0 text-[13px] text-ink-2">你可以随时退出这个群。</p>
             <button
-              :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
+              :class="[ui.button, ui.buttonDanger, ui.buttonSmall]"
               type="button"
               :disabled="busy"
               @click="leave"

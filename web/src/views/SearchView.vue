@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 搜索（docs/PAGES_AND_PERMISSIONS.md P-05）：帖子与用户两个标签页
-// 关键词同步到 route.query.q（使用 replace，不新增历史记录）；空关键词不发请求。
-import { computed, ref, watch } from 'vue'
+// 关键词同步到 route.query.q（使用 replace，不新增历史记录）；输入即搜（防抖），空关键词不发请求。
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { searchPosts, searchUsers } from '../api/posts'
 import type { PostBrief, PublicUser } from '../api/types'
@@ -9,6 +9,7 @@ import AlertNote from '../components/AlertNote.vue'
 import AppIcon from '../components/AppIcon.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PostCard from '../components/PostCard.vue'
+import PostFeed from '../components/PostFeed.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import { useCursorList } from '../composables/useCursorList'
 import { ui } from '../styles/ui'
@@ -77,6 +78,31 @@ function submit(): void {
   runSearch(next)
 }
 
+// 输入即搜：320ms 防抖；中文输入法组合期间不触发，组合结束后再搜
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+const composing = ref(false)
+
+function scheduleSearch(): void {
+  if (searchTimer !== null) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    searchTimer = null
+    submit()
+  }, 320)
+}
+
+function onKeywordInput(): void {
+  if (!composing.value) scheduleSearch()
+}
+
+function onCompositionEnd(): void {
+  composing.value = false
+  scheduleSearch()
+}
+
+onBeforeUnmount(() => {
+  if (searchTimer !== null) clearTimeout(searchTimer)
+})
+
 function removePost(id: string): void {
   if (tab.value !== 'posts') return
   posts.items.value = posts.items.value.filter((item) => item.id !== id)
@@ -100,8 +126,6 @@ watch(
   },
 )
 
-const activeList = computed(() => (tab.value === 'posts' ? posts : users))
-
 // 首次进入带关键词的地址时立即搜索（useCursorList 关闭了自动加载）
 if (searched.value) void reloadTab('posts')
 </script>
@@ -111,18 +135,22 @@ if (searched.value) void reloadTab('posts')
     <div :class="[ui.stack]">
       <section :class="[ui.card, ui.cardPad]">
         <h1 :class="[ui.pageHead, ui.pageTitle]">搜索</h1>
-        <p :class="[ui.pageDesc]">按关键词查找帖子正文、话题标签，或按用户名、昵称查找用户。</p>
+        <p :class="[ui.pageDesc]">按关键词查找帖子正文、话题标签，或按用户名、昵称查找用户；输入即搜。</p>
 
         <form class="mt-[14px] flex gap-2" @submit.prevent="submit">
           <div class="relative min-w-0 flex-1">
             <AppIcon name="search" :size="17" class="pointer-events-none absolute top-1/2 left-[11px] -translate-y-1/2 text-ink-3" />
             <input
+              id="search-input"
               v-model="keyword"
               :class="[ui.input, 'pl-9']"
               type="search"
               name="q"
               placeholder="输入关键词"
               aria-label="搜索关键词"
+              @input="onKeywordInput"
+              @compositionstart="composing = true"
+              @compositionend="onCompositionEnd"
             />
           </div>
           <button :class="[ui.button, ui.buttonPrimary]" type="submit">搜索</button>
@@ -148,34 +176,48 @@ if (searched.value) void reloadTab('posts')
         description="支持帖子正文与话题标签，用户结果按昵称或用户名匹配。"
       />
 
+      <template v-else-if="tab === 'posts'">
+        <PostFeed
+          :loading="posts.loading.value"
+          :loading-more="posts.loadingMore.value"
+          :error="posts.error.value"
+          :loaded="posts.loaded.value"
+          :has-more="posts.hasMore.value"
+          :count="posts.items.value.length"
+          empty-icon="search"
+          empty-title="没有找到相关帖子"
+          empty-description="换一个关键词试试，或检查筛选条件。"
+          @load-more="posts.loadMore()"
+          @retry="reloadTab('posts')"
+        >
+          <PostCard
+            v-for="post in posts.items.value"
+            :key="post.id"
+            :post="post"
+            @removed="removePost"
+          />
+        </PostFeed>
+      </template>
+
       <template v-else>
-        <p v-if="activeList.loading.value" :class="[ui.card, ui.loadingRow]">
+        <p v-if="users.loading.value" :class="[ui.card, ui.loadingRow]">
           <span :class="[ui.spinner]" aria-hidden="true"></span> 搜索中…
         </p>
 
-        <template v-else-if="activeList.error.value && activeList.items.value.length === 0">
-          <AlertNote kind="error">{{ activeList.error.value }}</AlertNote>
-          <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'self-start']" type="button" @click="reloadTab(tab)">重试</button>
+        <template v-else-if="users.error.value && users.items.value.length === 0">
+          <AlertNote kind="error">{{ users.error.value }}</AlertNote>
+          <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'self-start']" type="button" @click="reloadTab('users')">重试</button>
         </template>
 
         <EmptyState
-          v-else-if="activeList.loaded.value && activeList.items.value.length === 0"
+          v-else-if="users.loaded.value && users.items.value.length === 0"
           icon="search"
-          :title="tab === 'posts' ? '没有找到相关帖子' : '没有找到相关用户'"
+          title="没有找到相关用户"
           description="换一个关键词试试，或检查筛选条件。"
         />
 
         <template v-else>
-          <template v-if="tab === 'posts'">
-            <PostCard
-              v-for="post in posts.items.value"
-              :key="post.id"
-              :post="post"
-              @removed="removePost"
-            />
-          </template>
-
-          <section v-else :class="[ui.card, 'overflow-hidden']">
+          <section :class="[ui.card, 'overflow-hidden']">
             <RouterLink
               v-for="item in users.items.value"
               :key="item.id"
@@ -198,19 +240,19 @@ if (searched.value) void reloadTab('posts')
 
           <div class="flex justify-center py-1">
             <button
-              v-if="activeList.hasMore.value && !activeList.loadingMore.value"
+              v-if="users.hasMore.value && !users.loadingMore.value"
               :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
               type="button"
-              @click="activeList.loadMore()"
+              @click="users.loadMore()"
             >
               加载更多
             </button>
-            <p v-else-if="activeList.loadingMore.value" :class="[ui.loadingRow, 'p-0!']">
+            <p v-else-if="users.loadingMore.value" :class="[ui.loadingRow, 'p-0!']">
               <span :class="[ui.spinner]" aria-hidden="true"></span> 正在加载…
             </p>
           </div>
 
-          <AlertNote v-if="activeList.error.value" kind="error">{{ activeList.error.value }}</AlertNote>
+          <AlertNote v-if="users.error.value" kind="error">{{ users.error.value }}</AlertNote>
         </template>
       </template>
     </div>

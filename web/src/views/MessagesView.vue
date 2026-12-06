@@ -10,7 +10,9 @@ import AlertNote from '../components/AlertNote.vue'
 import AppIcon from '../components/AppIcon.vue'
 import EmptyState from '../components/EmptyState.vue'
 import UserAvatar from '../components/UserAvatar.vue'
+import { useConfirm } from '../composables/useConfirm'
 import { useCursorList } from '../composables/useCursorList'
+import { useToast } from '../composables/useToast'
 import { refreshDMUnreadCount } from '../stores/messages'
 import { ui } from '../styles/ui'
 import { relativeTime, timeTitle } from '../utils/format'
@@ -23,8 +25,10 @@ const { items, loading, loadingMore, hasMore, error, loaded, reload, loadMore } 
   params: () => ({}),
 })
 
+const { confirm } = useConfirm()
+const toast = useToast()
+
 const busyId = ref('')
-const actionError = ref('')
 
 function previewText(item: DMConversation): string {
   return item.last_message?.preview || '还没有消息'
@@ -36,18 +40,28 @@ function itemTime(item: DMConversation): string {
 
 async function removeConversation(item: DMConversation): Promise<void> {
   if (busyId.value) return
-  if (!window.confirm('删除这个会话？仅从你的列表中移除，对方不受影响。')) return
-  busyId.value = item.id
-  actionError.value = ''
-  try {
-    await hideConversation(item.id)
-    items.value = items.value.filter((entry) => entry.id !== item.id)
-    await refreshDMUnreadCount()
-  } catch (err) {
-    actionError.value = errorMessage(err)
-  } finally {
-    busyId.value = ''
-  }
+  const removed = await confirm({
+    title: '删除这个会话？',
+    description: '仅从你的列表中移除，对方不受影响。',
+    confirmText: '删除会话',
+    danger: true,
+    icon: 'trash',
+    action: async () => {
+      busyId.value = item.id
+      try {
+        await hideConversation(item.id)
+      } catch (err) {
+        toast.error(errorMessage(err))
+        throw err
+      } finally {
+        busyId.value = ''
+      }
+    },
+  })
+  if (!removed) return
+  items.value = items.value.filter((entry) => entry.id !== item.id)
+  await refreshDMUnreadCount()
+  toast.success('会话已删除')
 }
 </script>
 
@@ -63,8 +77,6 @@ async function removeConversation(item: DMConversation): Promise<void> {
         </div>
         <p :class="[ui.pageDesc]">与其他用户一对一对话。你可以在账号设置中调整谁能给你发私信；多人对话请使用群聊。</p>
       </section>
-
-      <AlertNote v-if="actionError" kind="error">{{ actionError }}</AlertNote>
 
       <p v-if="loading" :class="[ui.card, ui.loadingRow]">
         <span :class="[ui.spinner]" aria-hidden="true"></span> 加载中…

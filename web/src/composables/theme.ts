@@ -32,10 +32,20 @@ function normalize(id: string | null): ThemeId {
 
 const theme = ref<ThemeId>(normalize(document.documentElement.getAttribute('data-theme')))
 
+let switchTimer: ReturnType<typeof setTimeout> | null = null
+
 export function useTheme() {
   function setTheme(id: ThemeId): void {
     theme.value = id
-    document.documentElement.setAttribute('data-theme', id)
+    const root = document.documentElement
+    root.setAttribute('data-theme', id)
+    // 主题切换时短暂开启颜色过渡，避免整屏硬切（docs/DESIGN_SYSTEM.md §8.7）
+    root.classList?.add('tl-theme-switch')
+    if (switchTimer !== null) clearTimeout(switchTimer)
+    switchTimer = setTimeout(() => {
+      root.classList?.remove('tl-theme-switch')
+      switchTimer = null
+    }, 220)
     try {
       localStorage.setItem('tl-theme', id)
     } catch {

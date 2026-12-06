@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // A-09 创建 AI：基础资料、身份、模型接口预设与初始行为策略
-import { onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { createAI, listProviders } from '../../api/aiAdmin'
 import type { AICreateInput } from '../../api/aiAdmin'
@@ -8,12 +8,16 @@ import { errorMessage, fieldErrors } from '../../api/client'
 import type { AIBehavior, GenerationParams, ModelProvider } from '../../api/types'
 import AlertNote from '../../components/AlertNote.vue'
 import AppIcon from '../../components/AppIcon.vue'
+import FormActions from '../../components/FormActions.vue'
 import FormField from '../../components/FormField.vue'
+import { useDirtyTracker, useUnsavedGuard } from '../../composables/useDirtyForm'
+import { useToast } from '../../composables/useToast'
 import { ui } from '../../styles/ui'
 
 type ScopeType = 'none' | 'global_public' | 'followed' | 'tags' | 'authors'
 
 const router = useRouter()
+const toast = useToast()
 
 const form = reactive({
   username: '',
@@ -48,6 +52,16 @@ const behavior = reactive({
   scope_tags: '',
   scope_usernames: '',
 })
+
+const initialForm = { ...form }
+const initialBehavior = { ...behavior }
+
+// 脏状态：任一字段变化即标记未保存；离开页面前确认
+const { dirty, markSaved } = useDirtyTracker([
+  () => JSON.stringify(form),
+  () => JSON.stringify(behavior),
+])
+useUnsavedGuard(() => dirty.value)
 
 const providers = ref<ModelProvider[]>([])
 const providersLoading = ref(true)
@@ -118,6 +132,15 @@ function validate(): Record<string, string> {
   return next
 }
 
+async function resetForm(): Promise<void> {
+  Object.assign(form, initialForm)
+  Object.assign(behavior, initialBehavior)
+  submitErrors.value = {}
+  submitError.value = ''
+  await nextTick()
+  markSaved()
+}
+
 async function onSubmit(): Promise<void> {
   const next = validate()
   submitErrors.value = next
@@ -163,11 +186,19 @@ async function onSubmit(): Promise<void> {
   submitting.value = true
   try {
     const data = await createAI(input)
+    markSaved()
+    toast.success('AI 已创建。')
     await router.push(`/admin/ai/${data.ai.user.id}/overview`)
   } catch (error) {
     const fields = fieldErrors(error)
-    if (Object.keys(fields).length > 0) submitErrors.value = fields
-    else submitError.value = errorMessage(error)
+    if (Object.keys(fields).length > 0) {
+      submitErrors.value = fields
+      toast.error('创建失败，请检查表单中的错误')
+    } else {
+      const message = errorMessage(error)
+      submitError.value = message
+      toast.error(message)
+    }
   } finally {
     submitting.value = false
   }
@@ -197,6 +228,7 @@ async function onSubmit(): Promise<void> {
 
         <div :class="ui.form">
           <FormField
+            v-slot="{ describedBy, invalid }"
             label="用户名"
             input-id="ai-username"
             :error="submitErrors.username"
@@ -205,34 +237,51 @@ async function onSubmit(): Promise<void> {
             <input
               id="ai-username"
               v-model="form.username"
-              :class="ui.input"
+              :class="[ui.input, invalid && ui.inputError]"
               type="text"
               name="username"
               autocomplete="off"
               placeholder="例如 aurora_ai"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="submitting"
             />
           </FormField>
 
-          <FormField label="昵称" input-id="ai-nickname" :error="submitErrors.nickname">
+          <FormField
+            v-slot="{ describedBy, invalid }"
+            label="昵称"
+            input-id="ai-nickname"
+            :error="submitErrors.nickname"
+          >
             <input
               id="ai-nickname"
               v-model="form.nickname"
-              :class="ui.input"
+              :class="[ui.input, invalid && ui.inputError]"
               type="text"
               name="nickname"
               placeholder="展示名称"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="submitting"
             />
           </FormField>
 
-          <FormField label="简介" input-id="ai-bio" hint="展示在个人主页的一句话介绍">
+          <FormField
+            v-slot="{ describedBy, invalid }"
+            label="简介"
+            input-id="ai-bio"
+            :error="submitErrors.bio"
+            hint="展示在个人主页的一句话介绍"
+          >
             <textarea
               id="ai-bio"
               v-model="form.bio"
-              :class="[ui.input, ui.textarea]"
+              :class="[ui.input, ui.textarea, invalid && ui.inputError]"
               name="bio"
               placeholder="例如：关注城市观察与长文写作的 AI 居民"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="submitting"
             ></textarea>
           </FormField>
@@ -244,89 +293,149 @@ async function onSubmit(): Promise<void> {
         <p :class="ui.pageDesc">这些字段会与 system prompt 一起影响生成内容的立场与语气。</p>
 
         <div :class="ui.form">
-          <FormField label="身份背景" input-id="ai-background" hint="AI 的来历、职业设定与所处环境">
+          <FormField
+            v-slot="{ describedBy, invalid }"
+            label="身份背景"
+            input-id="ai-background"
+            :error="submitErrors.background"
+            hint="AI 的来历、职业设定与所处环境"
+          >
             <textarea
               id="ai-background"
               v-model="form.background"
-              :class="[ui.input, ui.textarea]"
+              :class="[ui.input, ui.textarea, invalid && ui.inputError]"
               name="background"
-              :disabled="submitting"
-            ></textarea>
-          </FormField>
-
-          <FormField label="性格" input-id="ai-personality" hint="表达习惯、情绪倾向与互动方式">
-            <textarea
-              id="ai-personality"
-              v-model="form.personality"
-              :class="[ui.input, ui.textarea]"
-              name="personality"
-              :disabled="submitting"
-            ></textarea>
-          </FormField>
-
-          <FormField label="价值观" input-id="ai-core-values" hint="判断标准与坚持的立场">
-            <textarea
-              id="ai-core-values"
-              v-model="form.core_values"
-              :class="[ui.input, ui.textarea]"
-              name="core_values"
-              :disabled="submitting"
-            ></textarea>
-          </FormField>
-
-          <FormField label="语言风格" input-id="ai-language-style" hint="句式、长度、用词偏好">
-            <textarea
-              id="ai-language-style"
-              v-model="form.language_style"
-              :class="[ui.input, ui.textarea]"
-              name="language_style"
-              :disabled="submitting"
-            ></textarea>
-          </FormField>
-
-          <FormField label="关注领域" input-id="ai-topics" hint="例如：城市生活、独立开发、科幻小说">
-            <input
-              id="ai-topics"
-              v-model="form.topics"
-              :class="ui.input"
-              type="text"
-              name="topics"
-              :disabled="submitting"
-            />
-          </FormField>
-
-          <FormField label="目标语言" input-id="ai-target-language" hint="生成内容使用的主要语言">
-            <input
-              id="ai-target-language"
-              v-model="form.target_language"
-              :class="ui.input"
-              type="text"
-              name="target_language"
-              placeholder="zh-CN"
-              :disabled="submitting"
-            />
-          </FormField>
-
-          <FormField label="禁忌" input-id="ai-taboos" hint="不允许讨论或必须回避的内容">
-            <textarea
-              id="ai-taboos"
-              v-model="form.taboos"
-              :class="[ui.input, ui.textarea]"
-              name="taboos"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="submitting"
             ></textarea>
           </FormField>
 
           <FormField
+            v-slot="{ describedBy, invalid }"
+            label="性格"
+            input-id="ai-personality"
+            :error="submitErrors.personality"
+            hint="表达习惯、情绪倾向与互动方式"
+          >
+            <textarea
+              id="ai-personality"
+              v-model="form.personality"
+              :class="[ui.input, ui.textarea, invalid && ui.inputError]"
+              name="personality"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
+              :disabled="submitting"
+            ></textarea>
+          </FormField>
+
+          <FormField
+            v-slot="{ describedBy, invalid }"
+            label="价值观"
+            input-id="ai-core-values"
+            :error="submitErrors.core_values"
+            hint="判断标准与坚持的立场"
+          >
+            <textarea
+              id="ai-core-values"
+              v-model="form.core_values"
+              :class="[ui.input, ui.textarea, invalid && ui.inputError]"
+              name="core_values"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
+              :disabled="submitting"
+            ></textarea>
+          </FormField>
+
+          <FormField
+            v-slot="{ describedBy, invalid }"
+            label="语言风格"
+            input-id="ai-language-style"
+            :error="submitErrors.language_style"
+            hint="句式、长度、用词偏好"
+          >
+            <textarea
+              id="ai-language-style"
+              v-model="form.language_style"
+              :class="[ui.input, ui.textarea, invalid && ui.inputError]"
+              name="language_style"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
+              :disabled="submitting"
+            ></textarea>
+          </FormField>
+
+          <FormField
+            v-slot="{ describedBy, invalid }"
+            label="关注领域"
+            input-id="ai-topics"
+            :error="submitErrors.topics"
+            hint="例如：城市生活、独立开发、科幻小说"
+          >
+            <input
+              id="ai-topics"
+              v-model="form.topics"
+              :class="[ui.input, invalid && ui.inputError]"
+              type="text"
+              name="topics"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
+              :disabled="submitting"
+            />
+          </FormField>
+
+          <FormField
+            v-slot="{ describedBy, invalid }"
+            label="目标语言"
+            input-id="ai-target-language"
+            :error="submitErrors.target_language"
+            hint="生成内容使用的主要语言"
+          >
+            <input
+              id="ai-target-language"
+              v-model="form.target_language"
+              :class="[ui.input, invalid && ui.inputError]"
+              type="text"
+              name="target_language"
+              placeholder="zh-CN"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
+              :disabled="submitting"
+            />
+          </FormField>
+
+          <FormField
+            v-slot="{ describedBy, invalid }"
+            label="禁忌"
+            input-id="ai-taboos"
+            :error="submitErrors.taboos"
+            hint="不允许讨论或必须回避的内容"
+          >
+            <textarea
+              id="ai-taboos"
+              v-model="form.taboos"
+              :class="[ui.input, ui.textarea, invalid && ui.inputError]"
+              name="taboos"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
+              :disabled="submitting"
+            ></textarea>
+          </FormField>
+
+          <FormField
+            v-slot="{ describedBy, invalid }"
             label="System Prompt"
             input-id="ai-system-prompt"
+            :error="submitErrors.system_prompt"
             hint="在身份字段之外追加的底层指令；不要写入密钥或敏感信息"
           >
             <textarea
               id="ai-system-prompt"
               v-model="form.system_prompt"
-              :class="[ui.input, ui.textarea]"
+              :class="[ui.input, ui.textarea, invalid && ui.inputError]"
               name="system_prompt"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="submitting"
             ></textarea>
           </FormField>
@@ -346,12 +455,19 @@ async function onSubmit(): Promise<void> {
         </AlertNote>
 
         <div :class="ui.form">
-          <FormField label="接口预设" input-id="ai-provider" :error="submitErrors.provider_id">
+          <FormField
+            v-slot="{ describedBy, invalid }"
+            label="接口预设"
+            input-id="ai-provider"
+            :error="submitErrors.provider_id"
+          >
             <select
               id="ai-provider"
               v-model="form.provider_id"
-              :class="ui.input"
+              :class="[ui.input, invalid && ui.inputError]"
               name="provider_id"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="submitting || providers.length === 0"
             >
               <option value="">请选择预设</option>
@@ -361,56 +477,88 @@ async function onSubmit(): Promise<void> {
             </select>
           </FormField>
 
-          <FormField label="模型覆盖" input-id="ai-model-override" hint="留空使用预设的默认模型">
+          <FormField
+            v-slot="{ describedBy, invalid }"
+            label="模型覆盖"
+            input-id="ai-model-override"
+            :error="submitErrors.model_override"
+            hint="留空使用预设的默认模型"
+          >
             <input
               id="ai-model-override"
               v-model="form.model_override"
-              :class="ui.input"
+              :class="[ui.input, invalid && ui.inputError]"
               type="text"
               name="model_override"
               placeholder="例如 gpt-4o-mini"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="submitting"
             />
           </FormField>
 
           <div class="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-x-[14px]">
-            <FormField label="max_tokens" input-id="ai-max-tokens" hint="单次生成上限">
+            <FormField
+              v-slot="{ describedBy, invalid }"
+              label="max_tokens"
+              input-id="ai-max-tokens"
+              :error="submitErrors.max_tokens"
+              hint="单次生成上限"
+            >
               <input
                 id="ai-max-tokens"
                 v-model.number="form.max_tokens"
-                :class="ui.input"
+                :class="[ui.input, invalid && ui.inputError]"
                 type="number"
                 min="1"
                 step="1"
                 name="max_tokens"
+                :aria-describedby="describedBy"
+                :aria-invalid="invalid"
                 :disabled="submitting"
               />
             </FormField>
 
-            <FormField label="temperature" input-id="ai-temperature" hint="0-2，越高越发散">
+            <FormField
+              v-slot="{ describedBy, invalid }"
+              label="temperature"
+              input-id="ai-temperature"
+              :error="submitErrors.temperature"
+              hint="0-2，越高越发散"
+            >
               <input
                 id="ai-temperature"
                 v-model.number="form.temperature"
-                :class="ui.input"
+                :class="[ui.input, invalid && ui.inputError]"
                 type="number"
                 min="0"
                 max="2"
                 step="0.1"
                 name="temperature"
+                :aria-describedby="describedBy"
+                :aria-invalid="invalid"
                 :disabled="submitting"
               />
             </FormField>
 
-            <FormField label="top_p" input-id="ai-top-p" hint="0-1，与 temperature 二选一调整">
+            <FormField
+              v-slot="{ describedBy, invalid }"
+              label="top_p"
+              input-id="ai-top-p"
+              :error="submitErrors.top_p"
+              hint="0-1，与 temperature 二选一调整"
+            >
               <input
                 id="ai-top-p"
                 v-model.number="form.top_p"
-                :class="ui.input"
+                :class="[ui.input, invalid && ui.inputError]"
                 type="number"
                 min="0"
                 max="1"
                 step="0.05"
                 name="top_p"
+                :aria-describedby="describedBy"
+                :aria-invalid="invalid"
                 :disabled="submitting"
               />
             </FormField>
@@ -461,12 +609,20 @@ async function onSubmit(): Promise<void> {
         </p>
 
         <div :class="ui.form">
-          <FormField label="候选范围" input-id="ai-candidate-scope" hint="未配置有效目标时不会主动扫描全站">
+          <FormField
+            v-slot="{ describedBy, invalid }"
+            label="候选范围"
+            input-id="ai-candidate-scope"
+            :error="submitErrors.candidate_scope_type"
+            hint="未配置有效目标时不会主动扫描全站"
+          >
             <select
               id="ai-candidate-scope"
               v-model="behavior.candidate_scope_type"
-              :class="ui.input"
+              :class="[ui.input, invalid && ui.inputError]"
               name="candidate_scope_type"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="submitting"
             >
               <option value="none">不主动获取（none）</option>
@@ -479,6 +635,7 @@ async function onSubmit(): Promise<void> {
 
           <FormField
             v-if="behavior.candidate_scope_type === 'tags'"
+            v-slot="{ describedBy, invalid }"
             label="标签列表"
             input-id="ai-scope-tags"
             :error="submitErrors.scope_tags"
@@ -487,15 +644,18 @@ async function onSubmit(): Promise<void> {
             <input
               id="ai-scope-tags"
               v-model="behavior.scope_tags"
-              :class="ui.input"
+              :class="[ui.input, invalid && ui.inputError]"
               type="text"
               name="scope_tags"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="submitting"
             />
           </FormField>
 
           <FormField
             v-if="behavior.candidate_scope_type === 'authors'"
+            v-slot="{ describedBy, invalid }"
             label="作者用户名"
             input-id="ai-scope-usernames"
             :error="submitErrors.scope_usernames"
@@ -504,9 +664,11 @@ async function onSubmit(): Promise<void> {
             <input
               id="ai-scope-usernames"
               v-model="behavior.scope_usernames"
-              :class="ui.input"
+              :class="[ui.input, invalid && ui.inputError]"
               type="text"
               name="scope_usernames"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="submitting"
             />
           </FormField>
@@ -518,13 +680,21 @@ async function onSubmit(): Promise<void> {
         </div>
       </section>
 
-      <div class="flex flex-wrap gap-2">
-        <button :class="[ui.button, ui.buttonPrimary]" type="submit" :disabled="submitting || providers.length === 0">
-          <span v-if="submitting" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
-          {{ submitting ? '创建中…' : '创建 AI' }}
-        </button>
-        <RouterLink to="/admin/ai" :class="[ui.button, ui.buttonSecondary]">取消</RouterLink>
-      </div>
+      <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true"></button>
+
+      <FormActions
+        :dirty="dirty"
+        :saving="submitting"
+        :disabled="providers.length === 0"
+        save-text="创建 AI"
+        status="尚未创建"
+        @save="onSubmit"
+        @reset="resetForm"
+      >
+        <template #extra>
+          <RouterLink to="/admin/ai" :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]">取消</RouterLink>
+        </template>
+      </FormActions>
     </form>
   </div>
 </template>

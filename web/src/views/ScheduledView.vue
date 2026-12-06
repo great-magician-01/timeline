@@ -10,6 +10,8 @@ import { errorMessage } from '../api/client'
 import { cancelSchedule, deletePost, listMyScheduled, publishPost } from '../api/posts'
 import type { DraftSummary, Visibility } from '../api/types'
 import { useCursorList } from '../composables/useCursorList'
+import { useConfirm } from '../composables/useConfirm'
+import { useToast } from '../composables/useToast'
 import { ui } from '../styles/ui'
 import { absoluteTime } from '../utils/format'
 
@@ -23,10 +25,11 @@ const { items, loading, loadingMore, hasMore, error, loadMore, reload } = useCur
   params: () => ({}),
 })
 
+const { confirm } = useConfirm()
+const toast = useToast()
+
 /** 正在处理的帖子 ID，避免同一时间触发多个操作 */
 const busyId = ref('')
-const notice = ref('')
-const actionError = ref('')
 
 function visibilityLabel(visibility: Visibility): string {
   if (visibility === 'public') return '公开'
@@ -52,14 +55,12 @@ function statusClass(item: DraftSummary): string {
 async function cancel(item: DraftSummary): Promise<void> {
   if (busyId.value) return
   busyId.value = item.id
-  notice.value = ''
-  actionError.value = ''
   try {
     await cancelSchedule(item.id)
     await reload()
-    notice.value = '已取消定时，帖子回到草稿，可在草稿列表中继续编辑。'
+    toast.success('已取消定时', { description: '帖子已回到草稿，可在草稿列表中继续编辑。' })
   } catch (err) {
-    actionError.value = errorMessage(err)
+    toast.error(errorMessage(err))
   } finally {
     busyId.value = ''
   }
@@ -68,13 +69,12 @@ async function cancel(item: DraftSummary): Promise<void> {
 async function publishNow(item: DraftSummary): Promise<void> {
   if (busyId.value) return
   busyId.value = item.id
-  notice.value = ''
-  actionError.value = ''
   try {
     await publishPost(item.id)
+    toast.success('已发布')
     await router.push({ name: 'post-detail', params: { postId: item.id } })
   } catch (err) {
-    actionError.value = errorMessage(err)
+    toast.error(errorMessage(err))
   } finally {
     busyId.value = ''
   }
@@ -82,19 +82,27 @@ async function publishNow(item: DraftSummary): Promise<void> {
 
 async function removeItem(item: DraftSummary): Promise<void> {
   if (busyId.value) return
-  if (!window.confirm('删除后帖子不再出现在列表中，未执行的定时发布任务会同时取消。确认删除？')) return
-  busyId.value = item.id
-  notice.value = ''
-  actionError.value = ''
-  try {
-    await deletePost(item.id)
-    items.value = items.value.filter((row) => row.id !== item.id)
-    notice.value = '已删除该定时帖'
-  } catch (err) {
-    actionError.value = errorMessage(err)
-  } finally {
-    busyId.value = ''
-  }
+  const removed = await confirm({
+    title: '删除这条定时帖？',
+    description: '删除后帖子不再出现在列表中，未执行的定时发布任务会同时取消。',
+    confirmText: '删除定时帖',
+    danger: true,
+    icon: 'trash',
+    action: async () => {
+      busyId.value = item.id
+      try {
+        await deletePost(item.id)
+      } catch (err) {
+        toast.error(errorMessage(err))
+        throw err
+      } finally {
+        busyId.value = ''
+      }
+    },
+  })
+  if (!removed) return
+  items.value = items.value.filter((row) => row.id !== item.id)
+  toast.success('已删除该定时帖')
 }
 </script>
 
@@ -109,8 +117,6 @@ async function removeItem(item: DraftSummary): Promise<void> {
       <AlertNote kind="info">
         定时帖在到达发布时间前不对其他用户公开；应用重启不会丢失定时任务。
       </AlertNote>
-      <AlertNote v-if="notice" kind="success">{{ notice }}</AlertNote>
-      <AlertNote v-if="actionError" kind="error">{{ actionError }}</AlertNote>
 
       <div v-if="loading" :class="[ui.card, ui.cardPad]">
         <p :class="[ui.loadingRow]"><span :class="[ui.spinner]" aria-hidden="true"></span> 正在加载定时帖…</p>

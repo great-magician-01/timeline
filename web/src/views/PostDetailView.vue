@@ -2,7 +2,7 @@
 // 帖子详情（docs/PAGES_AND_PERMISSIONS.md P-07）：
 // 正文、附件、引用、作者关注入口、互动栏、评论与楼中楼回复；顶部提供返回上一页入口。
 // 所有权限提示只做展示，实际授权由后端逐个接口执行。
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ApiError, errorMessage } from '../api/client'
 import { getPost } from '../api/posts'
@@ -27,9 +27,14 @@ import EmptyState from '../components/EmptyState.vue'
 import PostActionMenu from '../components/PostActionMenu.vue'
 import RepostDialog from '../components/RepostDialog.vue'
 import type { RepostDialogResult } from '../components/RepostDialog.types'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
+import SkeletonPost from '../components/SkeletonPost.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import { useBackNavigation } from '../composables/useBackNavigation'
+import { useConfirm } from '../composables/useConfirm'
 import { useCursorList } from '../composables/useCursorList'
+import { runOptimistic } from '../composables/useOptimistic'
+import { useToast } from '../composables/useToast'
 import { authState } from '../stores/auth'
 import { ui } from '../styles/ui'
 import { insertAtSelection } from '../utils/emoji'
@@ -39,6 +44,8 @@ import { textToParagraphHTML } from '../utils/text'
 const route = useRoute()
 const router = useRouter()
 const { goBack } = useBackNavigation()
+const toast = useToast()
+const { confirm } = useConfirm()
 const my = computed(() => authState.user)
 const postId = computed(() => String(route.params.postId ?? ''))
 
@@ -60,36 +67,12 @@ const likeCount = ref(0)
 const reposted = ref(false)
 const repostCount = ref(0)
 const bookmarked = ref(false)
+/** 忙碌态按按钮独立：点赞进行中只禁用点赞（docs/DESIGN_SYSTEM.md §6.4） */
+const likeBusy = ref(false)
+const bookmarkBusy = ref(false)
+const likePop = ref(false)
 /** 转发弹窗开关：留空为纯转发、填写内容为引用转发 */
 const repostOpen = ref(false)
-const busy = ref(false)
-const actionNotice = ref('')
-/** 成功/取消操作为 success 语气，失败提示沿用 warning（与原有提示一致） */
-const actionNoticeKind = ref<'success' | 'warning'>('warning')
-let actionNoticeTimer: number | null = null
-
-function clearActionNoticeTimer(): void {
-  if (actionNoticeTimer === null) return
-  window.clearTimeout(actionNoticeTimer)
-  actionNoticeTimer = null
-}
-
-/** 展示操作提示；autoHide 用于转发成功/取消这类反馈，约 3 秒后自动消失 */
-function showActionNotice(message: string, kind: 'success' | 'warning', autoHide = false): void {
-  clearActionNoticeTimer()
-  actionNotice.value = message
-  actionNoticeKind.value = kind
-  if (!autoHide) return
-  actionNoticeTimer = window.setTimeout(() => {
-    actionNotice.value = ''
-    actionNoticeTimer = null
-  }, 3000)
-}
-
-function clearActionNotice(): void {
-  clearActionNoticeTimer()
-  actionNotice.value = ''
-}
 
 const visibilityLabel = computed(() => {
   if (target.value?.visibility === 'followers') return '仅关注者可见'
@@ -101,7 +84,9 @@ const visibilityClass = computed(() =>
   target.value?.visibility === 'public' ? ui.badgeMuted : '',
 )
 
-const isAuthor = computed(() => Boolean(my.value && target.value && my.value.id === target.value.author.id))
+const isAuthor = computed(() =>
+  Boolean(my.value && target.value && my.value.id === target.value.author.id),
+)
 /** 停用账号内容只读：隐藏点赞、评论、转发、引用入口（docs/PAGES_AND_PERMISSIONS.md E-03） */
 const authorSuspended = computed(() => target.value?.author.is_suspended === true)
 const canShare = computed(
@@ -135,6 +120,13 @@ const followLabel = computed(() => {
   return '关注'
 })
 
+/** 已关注 / 已申请用次级按钮，未关注用主按钮 */
+const followVariant = computed(() =>
+  authorFollow.value === 'following' || authorFollow.value === 'pending'
+    ? ui.buttonSecondary
+    : ui.buttonPrimary,
+)
+
 async function loadFollowState(data: PostDetail, current: number): Promise<void> {
   if (!my.value || my.value.id === data.author.id) {
     authorFollow.value = null
@@ -157,24 +149,33 @@ async function toggleFollow(): Promise<void> {
   const current = target.value
   if (!current || followBusy.value) return
   if (authorFollow.value === 'following' || authorFollow.value === 'pending') {
-    if (!window.confirm(authorFollow.value === 'pending' ? '确认取消关注申请？' : '确认取消关注？')) return
+    const cancelled = await confirm({
+      title: authorFollow.value === 'pending' ? '取消关注申请？' : '取消关注？',
+      description: '取消后对方将无法查看你的「仅关注者」内容。',
+      confirmText: '取消关注',
+      danger: true,
+      icon: 'user',
+    })
+    if (!cancelled) return
     followBusy.value = true
-    clearActionNotice()
     try {
       authorFollow.value = (await unfollowUser(current.author.username)).follow_state
+      toast.info('已取消关注')
     } catch (err) {
-      showActionNotice(errorMessage(err), 'warning')
+      toast.error(errorMessage(err))
     } finally {
       followBusy.value = false
     }
     return
   }
   followBusy.value = true
-  clearActionNotice()
   try {
     authorFollow.value = (await followUser(current.author.username)).follow_state
+    toast.success(
+      authorFollow.value === 'pending' ? '已发送关注申请' : '已关注 @' + current.author.username,
+    )
   } catch (err) {
-    showActionNotice(errorMessage(err), 'warning')
+    toast.error(errorMessage(err))
   } finally {
     followBusy.value = false
   }
@@ -191,7 +192,6 @@ async function loadPost(): Promise<void> {
   notFound.value = false
   loadError.value = ''
   post.value = null
-  clearActionNotice()
   authorFollow.value = null
   try {
     const data = await getPost(postId.value)
@@ -219,57 +219,87 @@ async function loadPost(): Promise<void> {
 
 // ---------- 互动 ----------
 
+function popLike(): void {
+  likePop.value = true
+  window.setTimeout(() => {
+    likePop.value = false
+  }, 340)
+}
+
 async function toggleLike(): Promise<void> {
   const current = target.value
-  if (!current || busy.value || authorSuspended.value) return
+  if (!current || likeBusy.value || authorSuspended.value) return
   if (!my.value) {
     void router.push({ name: 'login', query: { redirect: route.fullPath } })
     return
   }
-  busy.value = true
-  clearActionNotice()
-  try {
-    const result = liked.value ? await unlikePost(current.id) : await likePost(current.id)
-    liked.value = result.liked
-    likeCount.value = result.like_count
-  } catch (err) {
-    showActionNotice(errorMessage(err), 'warning')
-  } finally {
-    busy.value = false
-  }
+  const wasLiked = liked.value
+  const wasCount = likeCount.value
+  likeBusy.value = true
+  if (!wasLiked) popLike()
+  await runOptimistic({
+    apply: () => {
+      liked.value = !wasLiked
+      likeCount.value = wasCount + (wasLiked ? -1 : 1)
+    },
+    revert: () => {
+      liked.value = wasLiked
+      likeCount.value = wasCount
+    },
+    request: () => (wasLiked ? unlikePost(current.id) : likePost(current.id)),
+    settle: (result) => {
+      liked.value = result.liked
+      likeCount.value = result.like_count
+    },
+    onError: (message) => toast.error(message),
+  })
+  likeBusy.value = false
 }
 
 /** 打开转发弹窗：留空为纯转发，填写内容发布引用转发 */
 function openRepostDialog(): void {
-  if (busy.value || !canShare.value) return
-  clearActionNotice()
+  if (!canShare.value) return
   repostOpen.value = true
 }
 
 /** 收藏/取消收藏（私有阅读清单；归属调整在「我的收藏」页进行） */
 async function toggleBookmark(): Promise<void> {
   const current = target.value
-  if (!current || busy.value || authorSuspended.value) return
+  if (!current || bookmarkBusy.value || authorSuspended.value) return
   if (!my.value) {
     void router.push({ name: 'login', query: { redirect: route.fullPath } })
     return
   }
-  busy.value = true
-  clearActionNotice()
-  try {
-    if (bookmarked.value) {
-      const result = await unbookmarkPost(current.id)
-      bookmarked.value = result.bookmarked
-      showActionNotice('已取消收藏。', 'success', true)
-    } else {
-      const result = await bookmarkPost(current.id)
-      bookmarked.value = result.bookmarked
-      showActionNotice('已收藏，可在「我的收藏」查看。', 'success', true)
-    }
-  } catch (err) {
-    showActionNotice(errorMessage(err), 'warning')
-  } finally {
-    busy.value = false
+  const wasBookmarked = bookmarked.value
+  const key = 'bookmark:' + current.id
+  bookmarkBusy.value = true
+  const result = await runOptimistic({
+    apply: () => {
+      bookmarked.value = !wasBookmarked
+    },
+    revert: () => {
+      bookmarked.value = wasBookmarked
+    },
+    request: () =>
+      wasBookmarked ? unbookmarkPost(current.id) : bookmarkPost(current.id),
+    settle: (state) => {
+      bookmarked.value = state.bookmarked
+    },
+    onError: (message) => toast.error(message),
+  })
+  bookmarkBusy.value = false
+  if (!result) return
+  if (result.bookmarked) {
+    toast.success('已收藏', {
+      description: '可在「我的收藏」查看。',
+      key,
+      action: { label: '查看', run: () => void router.push('/bookmarks') },
+    })
+  } else {
+    toast.info('已取消收藏', {
+      key,
+      action: { label: '撤销', run: () => void toggleBookmark() },
+    })
   }
 }
 
@@ -279,16 +309,16 @@ function onRepostCompleted(payload: RepostDialogResult): void {
   if (payload.kind === 'pure') {
     reposted.value = payload.result.reposted
     repostCount.value = payload.result.repost_count
-    showActionNotice('已转发到你的主页，可在个人主页「转发」页签查看。', 'success', true)
+    toast.success('已转发到你的主页', { description: '可在个人主页「转发」页签查看。' })
     return
   }
   if (payload.kind === 'unrepost') {
     reposted.value = payload.result.reposted
     repostCount.value = payload.result.repost_count
-    showActionNotice('已取消转发。', 'success', true)
+    toast.info('已取消转发')
     return
   }
-  showActionNotice('已发布引用转发。', 'success', true)
+  toast.success('已发布引用转发')
 }
 
 function quotePost(): void {
@@ -299,12 +329,8 @@ function quotePost(): void {
 
 /** 更多菜单删除成功：详情页不再存在，返回首页 */
 async function onPostRemoved(): Promise<void> {
+  toast.success('已删除')
   await router.push('/')
-}
-
-/** 更多菜单操作失败：沿用 warning 提示语气 */
-function handleActionError(message: string): void {
-  showActionNotice(message, 'warning')
 }
 
 // ---------- 评论 ----------
@@ -354,14 +380,34 @@ async function submitComment(): Promise<void> {
   commentError.value = ''
   try {
     const reply = replyTarget.value
-    await createComment(postId.value, {
+    const { comment } = await createComment(postId.value, {
       content_format: 'richtext',
       content_source: textToParagraphHTML(value),
       ...(reply ? { parent_comment_id: reply.id } : {}),
     })
     commentText.value = ''
     replyTarget.value = null
-    await reloadComments()
+    // 新评论立即出现在列表里，不再整表重载
+    if (reply) {
+      const parent = commentItems.value.find((item) => item.id === reply.id)
+      if (parent) {
+        commentItems.value = commentItems.value.map((item) =>
+          item.id === reply.id
+            ? {
+                ...item,
+                reply_preview: [...(item.reply_preview ?? []), comment],
+                reply_count: item.reply_count + 1,
+              }
+            : item,
+        )
+      } else {
+        // 父评论不在当前页（例如在更早的分页里）：退回整表重载
+        await reloadComments()
+      }
+    } else {
+      commentItems.value = [comment, ...commentItems.value]
+    }
+    if (post.value) post.value = { ...post.value, comment_count: post.value.comment_count + 1 }
   } catch (err) {
     commentError.value = errorMessage(err)
   } finally {
@@ -377,30 +423,28 @@ const canManage = computed(() => {
 
 // 路由参数变化（含首次进入）时加载详情，成功后按需加载评论首屏
 watch(postId, () => void loadPost(), { immediate: true })
-
-// 提示定时器在卸载时清理，避免组件销毁后仍触发状态更新
-onUnmounted(clearActionNoticeTimer)
 </script>
 
 <template>
   <div :class="[ui.constrain]">
-    <!-- 返回入口：优先回退浏览器历史并恢复原滚动位置；无站内上一页时回到首页 -->
-    <div class="mb-1 flex items-center">
+    <!-- 吸顶返回条：优先回退浏览器历史并恢复原滚动位置；无站内上一页时回到首页 -->
+    <div
+      class="sticky top-0 z-10 mb-3 flex h-12 items-center gap-2 rounded-lg border border-solid border-border bg-glass px-2 shadow-card backdrop-blur-[10px] shell-down:top-[50px] shell-down:rounded-none shell-down:border-x-0 shell-down:border-t-0 shell-down:shadow-none"
+    >
       <button
         type="button"
-        class="-ml-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-[5px] text-[13.5px] text-ink-2 transition-[background,color] duration-150 ease-[ease] hover:bg-hover hover:text-ink"
+        :class="[ui.button, ui.buttonGhost, ui.buttonSmall]"
         aria-label="返回上一页"
         @click="goBack"
       >
         <AppIcon name="arrow-left" :size="16" />
-        返回
+        <span>返回</span>
       </button>
+      <span class="text-[14.5px] font-bold">帖子</span>
     </div>
 
     <div :class="[ui.stack]">
-      <p v-if="loading" :class="[ui.card, ui.loadingRow]">
-        <span :class="[ui.spinner]" aria-hidden="true"></span> 加载中…
-      </p>
+      <section v-if="loading" :class="ui.feed"><SkeletonPost /></section>
 
       <section v-else-if="notFound" :class="[ui.card, ui.cardPad]">
         <EmptyState icon="lock" title="内容不存在或无权访问" description="该内容可能已被删除，或你没有查看权限。">
@@ -414,7 +458,7 @@ onUnmounted(clearActionNoticeTimer)
       </template>
 
       <template v-else-if="post && target">
-        <article :class="[ui.card, ui.cardPad, 'grid gap-3']">
+        <article :class="[ui.card, 'grid gap-3 p-5']">
           <header class="flex items-center gap-2.5">
             <RouterLink :to="`/users/${target.author.username}`" class="flex min-w-0 items-center gap-2.5 text-ink hover:no-underline">
               <UserAvatar :user="target.author" size="md" />
@@ -431,7 +475,7 @@ onUnmounted(clearActionNoticeTimer)
             <div class="ml-auto flex items-center gap-2">
               <button
                 v-if="showFollowButton"
-                :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
+                :class="[ui.button, followVariant, ui.buttonSmall]"
                 type="button"
                 :disabled="followBusy"
                 @click="toggleFollow"
@@ -452,7 +496,6 @@ onUnmounted(clearActionNoticeTimer)
                 :can-view-history="post.can_view_history"
                 :can-delete="post.can_delete"
                 @removed="onPostRemoved"
-                @error="handleActionError"
               />
             </div>
           </header>
@@ -473,12 +516,12 @@ onUnmounted(clearActionNoticeTimer)
           </AlertNote>
 
           <div
-            class="text-[15.5px] leading-[1.85] [word-break:break-word] [&_a.tl-tag]:font-semibold [&_a.tl-tag]:text-primary [&_a.tl-mention]:font-semibold [&_a.tl-mention]:text-primary [&_img]:max-w-full [&_img]:rounded-lg [&_pre]:m-0 [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-soft [&_pre]:p-3 [&_pre]:text-[13px] [&_blockquote]:m-0 [&_blockquote]:border-l-[3px] [&_blockquote]:border-solid [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-ink-2"
+            class="text-[15.5px] leading-[1.85] [word-break:break-word] [&_a.tl-tag]:font-semibold [&_a.tl-tag]:text-primary [&_a.tl-mention]:font-semibold [&_a.tl-mention]:text-primary [&_img]:max-w-full [&_img]:rounded-sm [&_pre]:m-0 [&_pre]:overflow-auto [&_pre]:rounded-sm [&_pre]:bg-soft [&_pre]:p-3 [&_pre]:text-[13px] [&_blockquote]:m-0 [&_blockquote]:border-l-[3px] [&_blockquote]:border-solid [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-ink-2"
             v-html="target.content_html"
           ></div>
           <AttachmentGallery :attachments="target.attachments" />
 
-          <blockquote v-if="target.quoted_post" class="m-0 rounded-[10px] border border-solid border-border bg-surface-subtle px-3 py-2.5">
+          <blockquote v-if="target.quoted_post" class="m-0 rounded-lg border border-solid border-border bg-surface-subtle px-3 py-2.5">
             <template v-if="target.quoted_post.available && target.quoted_post.post">
               <RouterLink :to="`/posts/${target.quoted_post.post.id}`" class="mb-1.5 flex items-center gap-2 text-[13.5px] text-ink hover:no-underline">
                 <UserAvatar :user="target.quoted_post.post.author" size="sm" />
@@ -486,21 +529,19 @@ onUnmounted(clearActionNoticeTimer)
                 <span class="text-[12.5px] text-ink-3">@{{ target.quoted_post.post.author.username }}</span>
               </RouterLink>
               <div
-                class="text-[14px] leading-[1.85] [word-break:break-word] [&_a.tl-tag]:font-semibold [&_a.tl-tag]:text-primary [&_a.tl-mention]:font-semibold [&_a.tl-mention]:text-primary [&_img]:max-w-full [&_img]:rounded-lg [&_pre]:m-0 [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-soft [&_pre]:p-3 [&_pre]:text-[13px] [&_blockquote]:m-0 [&_blockquote]:border-l-[3px] [&_blockquote]:border-solid [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-ink-2"
+                class="text-[14px] leading-[1.85] [word-break:break-word] [&_a.tl-tag]:font-semibold [&_a.tl-tag]:text-primary [&_a.tl-mention]:font-semibold [&_a.tl-mention]:text-primary [&_img]:max-w-full [&_img]:rounded-sm [&_pre]:m-0 [&_pre]:overflow-auto [&_pre]:rounded-sm [&_pre]:bg-soft [&_pre]:p-3 [&_pre]:text-[13px] [&_blockquote]:m-0 [&_blockquote]:border-l-[3px] [&_blockquote]:border-solid [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-ink-2"
                 v-html="target.quoted_post.post.content_html"
               ></div>
             </template>
             <p v-else :class="[ui.muted]">原内容不可见</p>
           </blockquote>
 
-          <AlertNote v-if="actionNotice" :kind="actionNoticeKind">{{ actionNotice }}</AlertNote>
-
-          <footer v-if="!authorSuspended" class="flex gap-4 border-t border-solid border-border pt-2">
+          <footer v-if="!authorSuspended" class="flex gap-1 -ml-[10px] border-t border-solid border-border pt-2">
             <button
               type="button"
-              class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-[5px] text-[13.5px] text-ink-3 hover-not-disabled:bg-hover hover-not-disabled:text-ink disabled:cursor-not-allowed disabled:opacity-60"
-              :class="liked && 'font-bold text-primary'"
-              :disabled="busy"
+              :class="[ui.actLike, liked && ui.actOnLike, likePop && ui.actPop]"
+              :disabled="likeBusy"
+              :aria-pressed="liked"
               :title="my ? '点赞' : '登录后可点赞'"
               @click="toggleLike"
             >
@@ -510,9 +551,8 @@ onUnmounted(clearActionNoticeTimer)
             <button
               v-if="target.visibility === 'public'"
               type="button"
-              class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-[5px] text-[13.5px] text-ink-3 hover-not-disabled:bg-hover hover-not-disabled:text-ink disabled:cursor-not-allowed disabled:opacity-60"
-              :class="reposted && 'font-bold text-primary'"
-              :disabled="busy || !canShare"
+              :class="[ui.actPrimary, reposted && ui.actOnPrimary]"
+              :disabled="!canShare"
               :title="shareHint || '转发'"
               @click="openRepostDialog"
             >
@@ -521,19 +561,19 @@ onUnmounted(clearActionNoticeTimer)
             </button>
             <button
               type="button"
-              class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-[5px] text-[13.5px] text-ink-3 hover-not-disabled:bg-hover hover-not-disabled:text-ink disabled:cursor-not-allowed disabled:opacity-60"
-              :disabled="busy || !canShare"
+              :class="ui.actPrimary"
+              :disabled="!canShare"
               :title="shareHint || '引用并附加你的看法'"
               @click="quotePost"
             >
-              <AppIcon name="message" :size="18" />
+              <AppIcon name="quote" :size="18" />
               <span>引用</span>
             </button>
             <button
               type="button"
-              class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-[5px] text-[13.5px] text-ink-3 hover-not-disabled:bg-hover hover-not-disabled:text-ink disabled:cursor-not-allowed disabled:opacity-60"
-              :class="bookmarked && 'font-bold text-primary'"
-              :disabled="busy"
+              :class="[ui.actPrimary, bookmarked && ui.actOnBookmark]"
+              :disabled="bookmarkBusy"
+              :aria-pressed="bookmarked"
               :title="my ? (bookmarked ? '取消收藏' : '收藏') : '登录后可收藏'"
               @click="toggleBookmark"
             >
@@ -541,7 +581,7 @@ onUnmounted(clearActionNoticeTimer)
               <span v-if="bookmarked">已收藏</span>
             </button>
           </footer>
-          <p v-else class="m-0 flex items-center gap-1.5 rounded-lg border-t border-solid border-border bg-soft px-2.5 py-2 text-[13px] text-ink-3">
+          <p v-else class="m-0 flex items-center gap-1.5 rounded-sm border-t border-solid border-border bg-soft px-2.5 py-2 text-[13px] text-ink-3">
             <AppIcon name="lock" :size="15" />
             作者已停用，互动入口已关闭
           </p>
@@ -555,15 +595,15 @@ onUnmounted(clearActionNoticeTimer)
           @completed="onRepostCompleted"
         />
 
-        <section :class="[ui.card, ui.cardPad, 'grid gap-3']">
+        <section :class="[ui.card, 'p-5']">
           <h2 :class="[ui.pageHead, ui.pageTitle]">评论（{{ target.comment_count }}）</h2>
 
-          <p v-if="authorSuspended" class="m-0 flex items-center gap-1.5 rounded-lg border-t border-solid border-border bg-soft px-2.5 py-2 text-[13px] text-ink-3">
+          <p v-if="authorSuspended" class="m-0 mt-3 flex items-center gap-1.5 rounded-sm border-t border-solid border-border bg-soft px-2.5 py-2 text-[13px] text-ink-3">
             <AppIcon name="lock" :size="15" />
             作者已停用，评论区只读展示，不再接受新的评论或回复。
           </p>
           <template v-else-if="my">
-            <div v-if="replyTarget" class="mt-3 flex items-center gap-2 rounded-lg bg-primary-soft px-3 py-1.5 text-[13px] text-ink">
+            <div v-if="replyTarget" class="mt-3 flex items-center gap-2 rounded-sm bg-primary-soft px-3 py-1.5 text-[13px] text-ink">
               <span>回复 @{{ replyTarget.author.username }}</span>
               <button type="button" class="ml-auto inline-flex items-center gap-[3px] text-[12.5px] text-ink-2" @click="replyTarget = null">
                 <AppIcon name="x" :size="14" /> 取消
@@ -577,6 +617,8 @@ onUnmounted(clearActionNoticeTimer)
                 rows="3"
                 placeholder="友善地表达你的看法…"
                 aria-label="评论内容"
+                @keydown.ctrl.enter.prevent="submitComment"
+                @keydown.meta.enter.prevent="submitComment"
               ></textarea>
               <AlertNote v-if="commentError" kind="error" class="m-0!">{{ commentError }}</AlertNote>
               <div class="flex items-center justify-between gap-2">
@@ -584,7 +626,7 @@ onUnmounted(clearActionNoticeTimer)
                   <template #trigger="{ toggle, open: pickerOpen }">
                     <button
                       type="button"
-                      class="flex size-[34px] items-center justify-center rounded-[8px] text-ink-3 transition-[background,color] duration-150 ease-[ease] hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-[0.55]"
+                      class="flex size-[34px] items-center justify-center rounded-[8px] text-ink-3 transition-[background,color] duration-[var(--dur-fast)] ease-std hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-[0.55]"
                       title="插入表情"
                       aria-label="插入表情"
                       aria-haspopup="dialog"
@@ -608,7 +650,7 @@ onUnmounted(clearActionNoticeTimer)
               </div>
             </div>
           </template>
-          <div v-else class="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-[10px] border border-solid border-border bg-surface-subtle px-3.5 py-3">
+          <div v-else class="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-solid border-border bg-surface-subtle px-3.5 py-3">
             <p :class="[ui.muted, 'm-0']">登录后可以参与评论与回复。</p>
             <RouterLink
               :class="[ui.button, ui.buttonPrimary, ui.buttonSmall]"
@@ -618,9 +660,15 @@ onUnmounted(clearActionNoticeTimer)
             </RouterLink>
           </div>
 
-          <p v-if="commentsLoading" :class="[ui.loadingRow]">
-            <span :class="[ui.spinner]" aria-hidden="true"></span> 加载评论中…
-          </p>
+          <div v-if="commentsLoading" class="grid gap-4 pt-5" aria-hidden="true">
+            <div v-for="index in 3" :key="index" class="flex items-center gap-3">
+              <SkeletonBlock shape="avatar" class="size-8" />
+              <div class="grid flex-1 gap-[7px]">
+                <SkeletonBlock class="w-[30%]" />
+                <SkeletonBlock class="w-[70%]" />
+              </div>
+            </div>
+          </div>
           <EmptyState
             v-else-if="commentsLoaded && commentItems.length === 0"
             icon="message"
@@ -640,7 +688,7 @@ onUnmounted(clearActionNoticeTimer)
           <div class="flex justify-center py-1">
             <button
               v-if="commentsHasMore && !commentsLoadingMore"
-              :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
+              :class="[ui.button, ui.buttonGhost, ui.buttonSmall]"
               type="button"
               @click="loadMoreComments"
             >

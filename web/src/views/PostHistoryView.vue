@@ -11,13 +11,17 @@ import EmptyState from '../components/EmptyState.vue'
 import { errorMessage } from '../api/client'
 import { getPost, getVersion, listVersions, restoreVersion } from '../api/posts'
 import type { PostDetail, PostVersion, PostVersionSummary, Visibility } from '../api/types'
+import { useConfirm } from '../composables/useConfirm'
 import { useCursorList } from '../composables/useCursorList'
+import { useToast } from '../composables/useToast'
 import { ui } from '../styles/ui'
 import { absoluteTime, plainSummary } from '../utils/format'
 
 const route = useRoute()
 const router = useRouter()
 const postId = computed(() => String(route.params.postId ?? ''))
+const { confirm } = useConfirm()
+const toast = useToast()
 
 const { items, loading, loadingMore, hasMore, error, loadMore, reload } = useCursorList<
   PostVersionSummary,
@@ -35,10 +39,6 @@ const version = ref<PostVersion | null>(null)
 const versionLoading = ref(false)
 const versionError = ref('')
 const detailRef = useTemplateRef<HTMLElement>('detailPanel')
-
-const restoring = ref(false)
-const actionError = ref('')
-const notice = ref('')
 
 /** 只有作者（can_edit）能恢复历史版本；查看列表与详情由后端按当前帖子权限判定 */
 const canRestore = computed(() => post.value?.can_edit === true)
@@ -114,22 +114,26 @@ async function selectVersion(id: string): Promise<void> {
 
 async function restore(): Promise<void> {
   const current = version.value
-  if (!current || restoring.value) return
-  if (!window.confirm('恢复后会把该版本内容生成为新的当前版本，既有历史版本不会被删除。确认恢复？')) return
-  restoring.value = true
-  actionError.value = ''
-  notice.value = ''
-  try {
-    await restoreVersion(postId.value, current.id)
-    notice.value = '已生成新版本，正在跳转到帖子详情…'
-    navTimer = window.setTimeout(() => {
-      void router.push({ name: 'post-detail', params: { postId: postId.value } })
-    }, 800)
-  } catch (err) {
-    actionError.value = errorMessage(err)
-  } finally {
-    restoring.value = false
-  }
+  if (!current) return
+  const restored = await confirm({
+    title: '恢复这个版本？',
+    description: '恢复后会把该版本内容生成为新的当前版本，既有历史版本不会被删除。',
+    confirmText: '恢复此版本',
+    icon: 'refresh',
+    action: async () => {
+      try {
+        await restoreVersion(postId.value, current.id)
+      } catch (err) {
+        toast.error(errorMessage(err))
+        throw err
+      }
+    },
+  })
+  if (!restored) return
+  toast.success('已恢复为新版本', { description: '正在跳转到帖子详情…' })
+  navTimer = window.setTimeout(() => {
+    void router.push({ name: 'post-detail', params: { postId: postId.value } })
+  }, 800)
 }
 </script>
 
@@ -145,8 +149,6 @@ async function restore(): Promise<void> {
       </header>
 
       <AlertNote v-if="postError" kind="error">{{ postError }}</AlertNote>
-      <AlertNote v-if="notice" kind="success">{{ notice }}</AlertNote>
-      <AlertNote v-if="actionError" kind="error">{{ actionError }}</AlertNote>
 
       <div v-if="loading" :class="[ui.card, ui.cardPad]">
         <p :class="[ui.loadingRow]"><span :class="[ui.spinner]" aria-hidden="true"></span> 正在加载历史版本…</p>
@@ -234,10 +236,9 @@ async function restore(): Promise<void> {
             <AttachmentGallery :attachments="version.attachments" />
 
             <div v-if="canRestore" class="mt-4 flex flex-wrap items-center gap-2.5 border-t border-solid border-border pt-[14px]">
-              <button :class="[ui.button, ui.buttonPrimary, ui.buttonSmall, 'shell-down:w-full']" type="button" :disabled="restoring" @click="restore">
-                <span v-if="restoring" :class="[ui.spinner, 'size-[14px]! border-border! border-t-primary! opacity-80']" aria-hidden="true"></span>
-                <AppIcon v-else name="refresh" :size="15" />
-                {{ restoring ? '恢复中…' : '恢复此版本' }}
+              <button :class="[ui.button, ui.buttonPrimary, ui.buttonSmall, 'shell-down:w-full']" type="button" @click="restore">
+                <AppIcon name="refresh" :size="15" />
+                恢复此版本
               </button>
               <p :class="[ui.muted, 'm-0']">恢复会生成新的当前版本，不会删除或覆盖任何历史版本。</p>
             </div>

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { register } from '../api/auth'
 import { errorMessage, fieldErrors } from '../api/client'
 import AlertNote from '../components/AlertNote.vue'
+import AppIcon from '../components/AppIcon.vue'
 import FormField from '../components/FormField.vue'
 import { loadSiteConfig, registrationOpen, siteState } from '../stores/site'
 import { ui } from '../styles/ui'
@@ -14,12 +15,22 @@ const form = reactive({ username: '', email: '', password: '' })
 const submitting = ref(false)
 const formError = ref('')
 const errors = ref<Record<string, string>>({})
+const usernameInput = ref<HTMLInputElement | null>(null)
+const showPassword = ref(false)
 
 const configLoaded = computed(() => siteState.ready)
 
+function focusFirstField(): void {
+  if (!configLoaded.value || !registrationOpen.value) return
+  void nextTick(() => usernameInput.value?.focus())
+}
+
 onMounted(() => {
   if (!siteState.ready) void loadSiteConfig()
+  focusFirstField()
 })
+
+watch([configLoaded, registrationOpen], () => focusFirstField())
 
 // 与账号规则一致：用户名 3–32 位、字母开头、仅字母数字下划线；密码至少 8 个字符
 const USERNAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{2,31}$/
@@ -108,6 +119,7 @@ async function onSubmit(): Promise<void> {
 
         <form :class="[ui.form]" novalidate @submit.prevent="onSubmit">
           <FormField
+            v-slot="{ describedBy, invalid }"
             label="用户名"
             input-id="register-username"
             :error="errors.username"
@@ -115,17 +127,21 @@ async function onSubmit(): Promise<void> {
           >
             <input
               id="register-username"
+              ref="usernameInput"
               v-model="form.username"
-              :class="[ui.input]"
+              :class="[ui.input, invalid && ui.inputError]"
               type="text"
               name="username"
               autocomplete="username"
               placeholder="例如 timeline_user"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="submitting"
             />
           </FormField>
 
           <FormField
+            v-slot="{ describedBy, invalid }"
             label="邮箱"
             input-id="register-email"
             :error="errors.email"
@@ -134,26 +150,47 @@ async function onSubmit(): Promise<void> {
             <input
               id="register-email"
               v-model="form.email"
-              :class="[ui.input]"
+              :class="[ui.input, invalid && ui.inputError]"
               type="email"
               name="email"
               autocomplete="email"
               placeholder="you@example.com"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="submitting"
             />
           </FormField>
 
-          <FormField label="密码" input-id="register-password" :error="errors.password" hint="至少 8 个字符">
-            <input
-              id="register-password"
-              v-model="form.password"
-              :class="[ui.input]"
-              type="password"
-              name="password"
-              autocomplete="new-password"
-              placeholder="设置登录密码"
-              :disabled="submitting"
-            />
+          <FormField
+            v-slot="{ describedBy, invalid }"
+            label="密码"
+            input-id="register-password"
+            :error="errors.password"
+            hint="至少 8 个字符"
+          >
+            <div class="relative">
+              <input
+                id="register-password"
+                v-model="form.password"
+                :class="[ui.input, invalid && ui.inputError, 'pr-11']"
+                :type="showPassword ? 'text' : 'password'"
+                name="password"
+                autocomplete="new-password"
+                placeholder="设置登录密码"
+                :aria-describedby="describedBy"
+                :aria-invalid="invalid"
+                :disabled="submitting"
+              />
+              <button
+                class="absolute inset-y-0 right-0 grid w-10 place-items-center text-ink-3 hover:text-ink"
+                type="button"
+                :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                :aria-pressed="showPassword"
+                @click="showPassword = !showPassword"
+              >
+                <AppIcon name="eye" :size="18" />
+              </button>
+            </div>
           </FormField>
 
           <button :class="[ui.button, ui.buttonPrimary, ui.buttonBlock]" type="submit" :disabled="submitting">

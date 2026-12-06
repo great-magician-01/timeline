@@ -22,6 +22,8 @@ import EmptyState from '../components/EmptyState.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import { onDMSignal } from '../composables/realtime'
 import { useBackNavigation } from '../composables/useBackNavigation'
+import { useConfirm } from '../composables/useConfirm'
+import { useToast } from '../composables/useToast'
 import { authState } from '../stores/auth'
 import { refreshDMUnreadCount } from '../stores/messages'
 import { ui } from '../styles/ui'
@@ -35,6 +37,8 @@ const route = useRoute()
 const conversationId = computed(() => String(route.params.conversationId ?? ''))
 const my = computed(() => authState.user)
 const { goBack } = useBackNavigation('/messages')
+const { confirm } = useConfirm()
+const toast = useToast()
 
 const conversation = ref<DMConversation | null>(null)
 const messages = ref<DMMessage[]>([])
@@ -49,7 +53,6 @@ const loadingOlder = ref(false)
 const text = ref('')
 const sending = ref(false)
 const sendError = ref('')
-const actionError = ref('')
 const recallingId = ref('')
 const messageBox = ref<HTMLTextAreaElement | null>(null)
 
@@ -129,7 +132,6 @@ async function loadOlder(): Promise<void> {
   const previousHeight = el.scrollHeight
   const previousTop = el.scrollTop
   loadingOlder.value = true
-  actionError.value = ''
   try {
     const page = await listMessages(conversationId.value, { cursor: olderCursor.value })
     if (seq !== loadSeq) return
@@ -139,7 +141,7 @@ async function loadOlder(): Promise<void> {
     await nextTick()
     el.scrollTop = previousTop + (el.scrollHeight - previousHeight)
   } catch (err) {
-    if (seq === loadSeq) actionError.value = errorMessage(err)
+    if (seq === loadSeq) toast.error(errorMessage(err))
   } finally {
     loadingOlder.value = false
   }
@@ -218,19 +220,28 @@ function onKeydown(event: KeyboardEvent): void {
 
 async function recall(message: DMMessage): Promise<void> {
   if (recallingId.value) return
-  if (!window.confirm('撤回这条消息？双方都会看到「已撤回」占位。')) return
-  recallingId.value = message.id
-  actionError.value = ''
-  try {
-    const result = await recallMessage(message.id)
-    messages.value = messages.value.map((item) =>
-      item.id === result.message.id ? result.message : item,
-    )
-  } catch (err) {
-    actionError.value = errorMessage(err)
-  } finally {
-    recallingId.value = ''
-  }
+  const recalled = await confirm({
+    title: '撤回这条消息？',
+    description: '撤回后双方都会看到「已撤回」占位，消息内容不再展示。',
+    confirmText: '撤回消息',
+    danger: true,
+    icon: 'ban',
+    action: async () => {
+      recallingId.value = message.id
+      try {
+        const result = await recallMessage(message.id)
+        messages.value = messages.value.map((item) =>
+          item.id === result.message.id ? result.message : item,
+        )
+      } catch (err) {
+        toast.error(errorMessage(err))
+        throw err
+      } finally {
+        recallingId.value = ''
+      }
+    },
+  })
+  if (recalled) toast.success('消息已撤回')
 }
 
 watch(
@@ -256,8 +267,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div :class="[ui.constrain]">
-    <div :class="[ui.stack]">
+  <div :class="[ui.constrain, 'shell-down:flex shell-down:h-[calc(100dvh_-_50px)] shell-down:flex-col']">
+    <div :class="[ui.stack, 'shell-down:min-h-0 shell-down:flex-1']">
       <p v-if="loading" :class="[ui.card, ui.loadingRow]">
         <span :class="[ui.spinner]" aria-hidden="true"></span> 加载中…
       </p>
@@ -274,7 +285,7 @@ onUnmounted(() => {
       </template>
 
       <template v-else-if="conversation">
-        <section :class="[ui.card, ui.cardPad]">
+        <section :class="[ui.card, ui.cardPad, 'shrink-0']">
           <div class="flex items-center gap-2.5">
             <button
               :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
@@ -298,13 +309,12 @@ onUnmounted(() => {
           </div>
         </section>
 
-        <AlertNote v-if="peerSuspended" kind="warning">
+        <AlertNote v-if="peerSuspended" kind="warning" class="shrink-0!">
           对方账号已停用，当前会话只读，不能再发送新消息。
         </AlertNote>
-        <AlertNote v-if="actionError" kind="error">{{ actionError }}</AlertNote>
 
-        <section :class="[ui.card, 'flex flex-col overflow-hidden']">
-          <div ref="scroller" class="max-h-[min(60vh,640px)] min-h-[240px] overflow-y-auto px-3 py-3 shell-down:min-h-[48vh]">
+        <section :class="[ui.card, 'flex flex-col overflow-hidden shell-down:min-h-0 shell-down:flex-1']">
+          <div ref="scroller" class="max-h-[min(60vh,640px)] min-h-[240px] overflow-y-auto px-3 py-3 shell-down:max-h-none shell-down:min-h-0 shell-down:flex-1">
             <div v-if="hasMoreOlder || loadingOlder" class="flex justify-center pb-2">
               <button
                 v-if="hasMoreOlder && !loadingOlder"
@@ -370,7 +380,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="border-t border-solid border-border px-3 py-3">
+          <div class="shrink-0 border-t border-solid border-border px-3 py-3">
             <AlertNote v-if="sendError" kind="error" class="mb-2!">{{ sendError }}</AlertNote>
             <div class="grid gap-2">
               <textarea

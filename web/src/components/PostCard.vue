@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 帖子卡片：时间线、个人主页、标签与搜索结果统一复用（docs/DESIGN_SYSTEM.md）。
-// 互动按钮在后端再次鉴权，前端只负责交互与状态提示。
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+// 互动按钮在后端再次鉴权，前端只负责交互与状态提示；点赞与收藏为乐观更新，失败回滚并提示。
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import AppIcon from './AppIcon.vue'
 import AttachmentGallery from './AttachmentGallery.vue'
@@ -10,8 +10,9 @@ import RepostDialog from './RepostDialog.vue'
 import type { RepostDialogResult } from './RepostDialog.types'
 import UserAvatar from './UserAvatar.vue'
 import type { PostBrief, RepostState, UserBrief } from '../api/types'
-import { errorMessage } from '../api/client'
 import { bookmarkPost, likePost, unbookmarkPost, unlikePost } from '../api/social'
+import { useToast } from '../composables/useToast'
+import { runOptimistic } from '../composables/useOptimistic'
 import { authState } from '../stores/auth'
 import { relativeTime, timeTitle } from '../utils/format'
 import { ui } from '../styles/ui'
@@ -40,6 +41,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const toast = useToast()
 const my = computed(() => authState.user)
 
 const liked = ref(props.post.viewer_state.liked)
@@ -80,43 +82,19 @@ watch(
   },
 )
 
-const busy = ref(false)
+// 忙碌态按按钮独立：点赞进行中只禁用点赞，不再锁住整排（docs/DESIGN_SYSTEM.md §6.4）
+const likeBusy = ref(false)
+const bookmarkBusy = ref(false)
+const likePop = ref(false)
 
 /** 转发弹窗开关：点击转发按钮先打开弹窗，留空为纯转发、填写内容为引用转发 */
 const repostOpen = ref(false)
 
-// ---------- 操作提示：成功/取消约 3 秒自动消失，失败保留到下一次操作 ----------
-
-const notice = ref('')
-/** 成功/取消操作使用 success 语气，失败提示使用 warning */
-const noticeKind = ref<'success' | 'warning'>('warning')
-let noticeTimer: number | null = null
-
-function clearNoticeTimer(): void {
-  if (noticeTimer === null) return
-  window.clearTimeout(noticeTimer)
-  noticeTimer = null
-}
-
-/** 展示提示；autoHide 仅用于成功/取消这类操作反馈，约 3 秒后自动消失 */
-function showNotice(message: string, kind: 'success' | 'warning', autoHide = false): void {
-  clearNoticeTimer()
-  notice.value = message
-  noticeKind.value = kind
-  if (!autoHide) return
-  noticeTimer = window.setTimeout(() => {
-    notice.value = ''
-    noticeTimer = null
-  }, 3000)
-}
-
-function clearNotice(): void {
-  clearNoticeTimer()
-  notice.value = ''
-}
-
 /** 转发项：作者是转发者，正文与互动计数属于被转发的原帖 */
-const target = computed<PostBrief>(() => (props.post.kind === 'repost' && props.post.repost_of ? props.post.repost_of : props.post))
+const target = computed<PostBrief>(() =>
+  props.post.kind === 'repost' && props.post.repost_of ? props.post.repost_of : props.post,
+)
+const author = computed(() => (props.post.kind === 'repost' ? props.post.author : target.value.author))
 const isOwner = computed(() => Boolean(my.value && my.value.id === target.value.author.id))
 /** 置顶入口仅顶层帖子卡片（转发卡片指向原帖，不提供置顶） */
 const canPin = computed(() => props.actions && props.post.kind === 'post' && Boolean(target.value.can_pin))
@@ -131,41 +109,72 @@ function requireLogin(): boolean {
   return false
 }
 
+function popLike(): void {
+  likePop.value = true
+  window.setTimeout(() => {
+    likePop.value = false
+  }, 340)
+}
+
 async function toggleLike(): Promise<void> {
-  if (!requireLogin() || busy.value) return
-  busy.value = true
-  clearNotice()
-  try {
-    const result = liked.value ? await unlikePost(target.value.id) : await likePost(target.value.id)
-    liked.value = result.liked
-    likeCount.value = result.like_count
-  } catch (err) {
-    showNotice(errorMessage(err), 'warning')
-  } finally {
-    busy.value = false
-  }
+  if (!requireLogin() || likeBusy.value) return
+  const wasLiked = liked.value
+  const wasCount = likeCount.value
+  likeBusy.value = true
+  if (!wasLiked) popLike()
+  await runOptimistic({
+    apply: () => {
+      liked.value = !wasLiked
+      likeCount.value = wasCount + (wasLiked ? -1 : 1)
+    },
+    revert: () => {
+      liked.value = wasLiked
+      likeCount.value = wasCount
+    },
+    request: () => (wasLiked ? unlikePost(target.value.id) : likePost(target.value.id)),
+    settle: (result) => {
+      liked.value = result.liked
+      likeCount.value = result.like_count
+    },
+    onError: (message) => toast.error(message),
+  })
+  likeBusy.value = false
 }
 
 /** 收藏/取消收藏（私有阅读清单，收藏到默认收藏；归属调整在「我的收藏」页进行） */
 async function toggleBookmark(): Promise<void> {
-  if (!requireLogin() || busy.value) return
-  busy.value = true
-  clearNotice()
-  try {
-    if (bookmarked.value) {
-      const result = await unbookmarkPost(target.value.id)
-      bookmarked.value = result.bookmarked
-      showNotice('已取消收藏。', 'success', true)
-    } else {
-      const result = await bookmarkPost(target.value.id)
-      bookmarked.value = result.bookmarked
-      showNotice('已收藏，可在「我的收藏」查看。', 'success', true)
-    }
-    emit('bookmark-change', { id: target.value.id, bookmarked: bookmarked.value })
-  } catch (err) {
-    showNotice(errorMessage(err), 'warning')
-  } finally {
-    busy.value = false
+  if (!requireLogin() || bookmarkBusy.value) return
+  const wasBookmarked = bookmarked.value
+  const key = 'bookmark:' + target.value.id
+  bookmarkBusy.value = true
+  const result = await runOptimistic({
+    apply: () => {
+      bookmarked.value = !wasBookmarked
+    },
+    revert: () => {
+      bookmarked.value = wasBookmarked
+    },
+    request: () =>
+      wasBookmarked ? unbookmarkPost(target.value.id) : bookmarkPost(target.value.id),
+    settle: (state) => {
+      bookmarked.value = state.bookmarked
+    },
+    onError: (message) => toast.error(message),
+  })
+  bookmarkBusy.value = false
+  if (!result) return
+  emit('bookmark-change', { id: target.value.id, bookmarked: result.bookmarked })
+  if (result.bookmarked) {
+    toast.success('已收藏', {
+      description: '可在「我的收藏」查看。',
+      key,
+      action: { label: '查看', run: () => void router.push('/bookmarks') },
+    })
+  } else {
+    toast.info('已取消收藏', {
+      key,
+      action: { label: '撤销', run: () => void toggleBookmark() },
+    })
   }
 }
 
@@ -176,7 +185,7 @@ async function toggleBookmark(): Promise<void> {
 function buildRepostItem(original: PostBrief, result: RepostState): PostBrief | null {
   const viewer = my.value
   if (!result.repost || !viewer) return null
-  const author: UserBrief = {
+  const repostAuthor: UserBrief = {
     id: viewer.id,
     username: viewer.username,
     nickname: viewer.nickname,
@@ -187,7 +196,7 @@ function buildRepostItem(original: PostBrief, result: RepostState): PostBrief | 
   return {
     id: result.repost.id,
     kind: 'repost',
-    author,
+    author: repostAuthor,
     visibility: original.visibility,
     content_html: '',
     published_at: original.published_at,
@@ -204,8 +213,7 @@ function buildRepostItem(original: PostBrief, result: RepostState): PostBrief | 
 
 /** 打开转发弹窗：留空提交纯转发，填写内容发布引用转发 */
 function openRepostDialog(): void {
-  if (!requireLogin() || busy.value || !canInteract.value) return
-  clearNotice()
+  if (!requireLogin() || !canInteract.value) return
   repostOpen.value = true
 }
 
@@ -220,33 +228,30 @@ function onRepostCompleted(payload: RepostDialogResult): void {
     repostCount.value = payload.result.repost_count
     const item = buildRepostItem(target.value, payload.result)
     if (item) emit('repost-change', { reposted: true, postId: target.value.id, item })
-    showNotice('已转发到你的主页，可在个人主页「转发」页签查看。', 'success', true)
+    toast.success('已转发到你的主页', { description: '可在个人主页「转发」页签查看。' })
     return
   }
   if (payload.kind === 'unrepost') {
     reposted.value = payload.result.reposted
     repostCount.value = payload.result.repost_count
     emit('repost-change', { reposted: false, postId: target.value.id })
-    showNotice('已取消转发。', 'success', true)
+    toast.info('已取消转发')
     return
   }
   emit('post-created', payload.post)
-  showNotice('已发布引用转发，可在个人主页查看。', 'success', true)
+  toast.success('已发布引用转发', { description: '可在个人主页查看。' })
 }
 
 /** 更多菜单删除成功：转发卡片删除的是原帖，父列表按卡片自身 id 移除 */
 function handleRemoved(): void {
+  toast.success('已删除')
   emit('removed', props.post.id)
 }
 
 /** 置顶状态变化成功：向上通知父列表刷新置顶区块与普通流 */
 function handlePinChanged(payload: { id: string; pinned: boolean }): void {
-  showNotice(payload.pinned ? '已置顶到个人主页。' : '已取消置顶。', 'success', true)
+  toast.success(payload.pinned ? '已置顶到个人主页' : '已取消置顶')
   emit('pin-changed', payload)
-}
-
-function handleMenuError(message: string): void {
-  showNotice(message, 'warning')
 }
 
 function openDetail(): void {
@@ -269,29 +274,26 @@ watch(
   () => void nextTick(updateClamped),
 )
 
-// 提示定时器在卸载时清理，避免组件销毁后仍触发状态更新
-onUnmounted(clearNoticeTimer)
-
 // 富文本正文的容器级样式（含原有后代选择器的等价 utility）
 const richContentClass =
   'text-[15px] leading-[1.75] text-ink [word-break:break-word] [&_a.tl-tag]:font-semibold [&_a.tl-tag]:text-primary [&_a.tl-mention]:font-semibold [&_a.tl-mention]:text-primary [&_img]:max-w-full [&_img]:rounded-[8px] [&_pre]:m-0 [&_pre]:overflow-auto [&_pre]:rounded-[8px] [&_pre]:bg-soft [&_pre]:p-3 [&_pre]:text-[13px] [&_blockquote]:m-0 [&_blockquote]:border-l-[3px] [&_blockquote]:border-solid [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-ink-2'
 </script>
 
 <template>
-  <article :class="[ui.card, ui.cardPad, 'grid gap-[10px]']">
-    <header class="flex items-start gap-[10px]">
+  <article :class="ui.post">
+    <header class="flex items-start gap-2">
       <RouterLink
-        :to="`/users/${post.kind === 'repost' ? post.author.username : target.author.username}`"
-        class="flex min-w-0 items-center gap-[10px] text-ink hover:no-underline"
+        :to="`/users/${author.username}`"
+        class="flex min-w-0 items-center gap-3 text-ink hover:no-underline"
       >
-        <UserAvatar :user="post.kind === 'repost' ? post.author : target.author" size="sm" />
+        <UserAvatar :user="author" size="md" />
         <span class="flex min-w-0 flex-col leading-[1.35]">
           <span class="flex items-center gap-[6px] text-[14.5px]">
-            <strong>{{ post.kind === 'repost' ? post.author.nickname || post.author.username : target.author.nickname || target.author.username }}</strong>
-            <span v-if="(post.kind === 'repost' ? post.author : target.author).is_ai" :class="[ui.badge, ui.badgeAi]">AI</span>
-            <span v-if="(post.kind === 'repost' ? post.author : target.author).is_suspended" :class="[ui.badge, ui.badgeMuted]">已停用</span>
+            <strong>{{ author.nickname || author.username }}</strong>
+            <span v-if="author.is_ai" :class="[ui.badge, ui.badgeAi]">AI</span>
+            <span v-if="author.is_suspended" :class="[ui.badge, ui.badgeMuted]">已停用</span>
           </span>
-          <span class="text-[12.5px] text-ink-3">@{{ post.kind === 'repost' ? post.author.username : target.author.username }}</span>
+          <span class="text-[12.5px] text-ink-3">@{{ author.username }}</span>
         </span>
       </RouterLink>
 
@@ -306,7 +308,11 @@ const richContentClass =
         >
           <AppIcon name="pin" :size="12" /> 置顶
         </span>
-        <RouterLink :to="`/posts/${target.id}`" :title="timeTitle(target.published_at)" class="text-ink-3">
+        <RouterLink
+          :to="`/posts/${target.id}`"
+          :title="timeTitle(target.published_at)"
+          class="text-ink-3"
+        >
           {{ relativeTime(post.kind === 'repost' ? post.reposted_at : target.published_at) }}
         </RouterLink>
         <span v-if="target.edited" :class="ui.muted">已编辑</span>
@@ -323,13 +329,16 @@ const richContentClass =
         :can-pin="canPin"
         :pinned="isPinned"
         @removed="handleRemoved"
-        @error="handleMenuError"
         @pin-changed="handlePinChanged"
       />
     </header>
 
     <div class="grid gap-2" @click.self="openDetail">
-      <div ref="contentEl" :class="[richContentClass, !detail ? 'line-clamp-4' : '']" v-html="target.content_html"></div>
+      <div
+        ref="contentEl"
+        :class="[richContentClass, !detail ? 'line-clamp-4' : '']"
+        v-html="target.content_html"
+      ></div>
       <button
         v-if="contentClamped"
         type="button"
@@ -342,7 +351,7 @@ const richContentClass =
 
       <blockquote
         v-if="target.quoted_post"
-        class="m-0 rounded-[10px] border border-solid border-border bg-surface-subtle px-3 py-[10px]"
+        class="m-0 rounded-lg border border-solid border-border bg-surface-subtle px-3 py-[10px]"
       >
         <template v-if="target.quoted_post.available && target.quoted_post.post">
           <RouterLink
@@ -350,7 +359,9 @@ const richContentClass =
             class="mb-[6px] flex items-center gap-2 text-[13.5px] text-ink"
           >
             <UserAvatar :user="target.quoted_post.post.author" size="sm" />
-            <strong>{{ target.quoted_post.post.author.nickname || target.quoted_post.post.author.username }}</strong>
+            <strong>{{
+              target.quoted_post.post.author.nickname || target.quoted_post.post.author.username
+            }}</strong>
             <span class="text-[12.5px] text-ink-3">@{{ target.quoted_post.post.author.username }}</span>
           </RouterLink>
           <div :class="[richContentClass, 'text-[14px]!']" v-html="target.quoted_post.post.content_html"></div>
@@ -359,20 +370,11 @@ const richContentClass =
       </blockquote>
     </div>
 
-    <p v-if="notice" :class="[ui.alert, ui.alertVariants[noticeKind].root]">
-      <AppIcon
-        :name="noticeKind === 'success' ? 'check-circle' : 'alert'"
-        :size="17"
-        :class="[ui.alertIcon, ui.alertVariants[noticeKind].icon]"
-      />
-      <span :class="ui.alertText">{{ notice }}</span>
-    </p>
-
-    <footer v-if="actions && !authorSuspended" class="flex gap-4 border-t border-solid border-border pt-[6px]">
+    <footer v-if="actions && !authorSuspended" class="flex gap-1 -ml-[10px]">
       <button
         type="button"
-        class="inline-flex items-center gap-[5px] rounded-[8px] px-2 py-[5px] text-[13px] text-ink-3 hover-not-disabled:bg-hover hover-not-disabled:text-ink! disabled:cursor-not-allowed disabled:opacity-60"
-        :disabled="busy"
+        :class="ui.actPrimary"
+        :title="my ? '评论' : '登录后可评论'"
         @click="openDetail"
       >
         <AppIcon name="message" :size="17" />
@@ -381,9 +383,8 @@ const richContentClass =
       <button
         v-if="target.visibility === 'public'"
         type="button"
-        class="inline-flex items-center gap-[5px] rounded-[8px] px-2 py-[5px] text-[13px] text-ink-3 hover-not-disabled:bg-hover hover-not-disabled:text-ink! disabled:cursor-not-allowed disabled:opacity-60"
-        :class="reposted ? 'text-primary! font-bold' : ''"
-        :disabled="busy || !canInteract"
+        :class="[ui.actPrimary, reposted && ui.actOnPrimary]"
+        :disabled="!canInteract"
         :title="canInteract ? '转发' : '登录后可转发'"
         @click="openRepostDialog"
       >
@@ -392,9 +393,9 @@ const richContentClass =
       </button>
       <button
         type="button"
-        class="inline-flex items-center gap-[5px] rounded-[8px] px-2 py-[5px] text-[13px] text-ink-3 hover-not-disabled:bg-hover hover-not-disabled:text-ink! disabled:cursor-not-allowed disabled:opacity-60"
-        :class="liked ? 'text-primary! font-bold' : ''"
-        :disabled="busy || !canInteract"
+        :class="[ui.actLike, liked && ui.actOnLike, likePop && ui.actPop]"
+        :disabled="likeBusy || !canInteract"
+        :aria-pressed="liked"
         :title="canInteract ? '点赞' : '登录后可点赞'"
         @click="toggleLike"
       >
@@ -403,9 +404,9 @@ const richContentClass =
       </button>
       <button
         type="button"
-        class="inline-flex items-center gap-[5px] rounded-[8px] px-2 py-[5px] text-[13px] text-ink-3 hover-not-disabled:bg-hover hover-not-disabled:text-ink! disabled:cursor-not-allowed disabled:opacity-60"
-        :class="bookmarked ? 'text-primary! font-bold' : ''"
-        :disabled="busy || !canInteract"
+        :class="[ui.actPrimary, bookmarked && ui.actOnBookmark]"
+        :disabled="bookmarkBusy || !canInteract"
+        :aria-pressed="bookmarked"
         :title="canInteract ? (bookmarked ? '取消收藏' : '收藏') : '登录后可收藏'"
         @click="toggleBookmark"
       >

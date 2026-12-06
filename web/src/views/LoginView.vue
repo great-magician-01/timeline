@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { errorMessage, fieldErrors } from '../api/client'
 import AlertNote from '../components/AlertNote.vue'
+import AppIcon from '../components/AppIcon.vue'
 import FormField from '../components/FormField.vue'
 import { login } from '../stores/auth'
 import { registrationOpen } from '../stores/site'
@@ -20,6 +21,12 @@ const formError = ref('')
 const errors = ref<Record<string, string>>({})
 const registeredNotice = ref(route.query.registered === '1')
 const firstAdminNotice = ref(route.query.first_admin === '1')
+const identifierInput = ref<HTMLInputElement | null>(null)
+const showPassword = ref(false)
+
+onMounted(() => {
+  identifierInput.value?.focus()
+})
 
 /** 只接受同源站内路径，避免 // 与反斜杠变体造成开放重定向 */
 function redirectTarget(): string {
@@ -75,30 +82,56 @@ async function onSubmit(): Promise<void> {
       <AlertNote v-else-if="registeredNotice" kind="success">注册成功，请使用新账号登录。</AlertNote>
 
       <form :class="[ui.form]" novalidate @submit.prevent="onSubmit">
-        <FormField label="用户名或邮箱" input-id="login-identifier" :error="errors.identifier">
+        <FormField
+          v-slot="{ describedBy, invalid }"
+          label="用户名或邮箱"
+          input-id="login-identifier"
+          :error="errors.identifier"
+        >
           <input
             id="login-identifier"
+            ref="identifierInput"
             v-model="form.identifier"
-            :class="[ui.input]"
+            :class="[ui.input, invalid && ui.inputError]"
             type="text"
             name="identifier"
             autocomplete="username"
             placeholder="用户名或邮箱"
+            :aria-describedby="describedBy"
+            :aria-invalid="invalid"
             :disabled="submitting"
           />
         </FormField>
 
-        <FormField label="密码" input-id="login-password" :error="errors.password">
-          <input
-            id="login-password"
-            v-model="form.password"
-            :class="[ui.input]"
-            type="password"
-            name="password"
-            autocomplete="current-password"
-            placeholder="密码"
-            :disabled="submitting"
-          />
+        <FormField
+          v-slot="{ describedBy, invalid }"
+          label="密码"
+          input-id="login-password"
+          :error="errors.password"
+        >
+          <div class="relative">
+            <input
+              id="login-password"
+              v-model="form.password"
+              :class="[ui.input, invalid && ui.inputError, 'pr-11']"
+              :type="showPassword ? 'text' : 'password'"
+              name="password"
+              autocomplete="current-password"
+              placeholder="密码"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
+              :disabled="submitting"
+            />
+            <button
+              class="absolute inset-y-0 right-0 grid w-10 place-items-center text-ink-3 hover:text-ink"
+              type="button"
+              :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+              :aria-pressed="showPassword"
+              @click="showPassword = !showPassword"
+            >
+              <AppIcon name="eye" :size="18" />
+            </button>
+          </div>
         </FormField>
 
         <AlertNote v-if="formError" kind="error">{{ formError }}</AlertNote>

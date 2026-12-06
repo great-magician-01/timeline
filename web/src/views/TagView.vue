@@ -4,10 +4,8 @@ import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { fetchTagPosts } from '../api/posts'
 import type { PostBrief } from '../api/types'
-import AlertNote from '../components/AlertNote.vue'
-import AppIcon from '../components/AppIcon.vue'
-import EmptyState from '../components/EmptyState.vue'
 import PostCard from '../components/PostCard.vue'
+import PostFeed from '../components/PostFeed.vue'
 import { useCursorList } from '../composables/useCursorList'
 import { ui } from '../styles/ui'
 
@@ -35,49 +33,25 @@ function removeItem(id: string): void {
 <template>
   <div :class="[ui.constrain]">
     <div :class="[ui.stack]">
-      <section :class="[ui.card, ui.cardPad]">
-        <h1 :class="[ui.pageHead, ui.pageTitle, 'flex items-center gap-1.5']">
-          <AppIcon name="hash" :size="19" class="text-ink-3" />
-          <span>#{{ tag }}#</span>
-        </h1>
-        <p :class="[ui.pageDesc]">该话题下的公开内容；非公开帖子不会出现在这里。</p>
-      </section>
-
-      <p v-if="loading" :class="[ui.card, ui.loadingRow]">
-        <span :class="[ui.spinner]" aria-hidden="true"></span> 加载中…
-      </p>
-
-      <template v-else-if="error && items.length === 0">
-        <AlertNote kind="error">{{ error }}</AlertNote>
-        <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'self-start']" type="button" @click="reload">重试</button>
-      </template>
-
-      <EmptyState
-        v-else-if="loaded && items.length === 0"
-        icon="hash"
-        title="该话题下还没有内容"
-        description="尝试搜索其他关键词，或自己发布一条带该话题的内容。"
-      />
-
-      <template v-else>
+      <PostFeed
+        :title="`#${tag}#`"
+        :loading="loading"
+        :loading-more="loadingMore"
+        :error="error"
+        :loaded="loaded"
+        :has-more="hasMore"
+        :count="items.length"
+        empty-icon="hash"
+        empty-title="该话题下还没有内容"
+        empty-description="尝试搜索其他关键词，或自己发布一条带该话题的内容。"
+        @load-more="loadMore"
+        @retry="reload"
+      >
+        <template #head>
+          <span class="ml-auto text-[12.5px] text-ink-3">该话题下的公开内容</span>
+        </template>
         <PostCard v-for="post in items" :key="post.id" :post="post" @removed="removeItem" />
-
-        <div class="flex justify-center py-1">
-          <button
-            v-if="hasMore && !loadingMore"
-            :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
-            type="button"
-            @click="loadMore"
-          >
-            加载更多
-          </button>
-          <p v-else-if="loadingMore" :class="[ui.loadingRow, 'p-0!']">
-            <span :class="[ui.spinner]" aria-hidden="true"></span> 正在加载…
-          </p>
-        </div>
-
-        <AlertNote v-if="error" kind="error">{{ error }}</AlertNote>
-      </template>
+      </PostFeed>
     </div>
   </div>
 </template>

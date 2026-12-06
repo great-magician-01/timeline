@@ -1,14 +1,17 @@
 <script setup lang="ts">
 // A-12 AI 行为策略：动作开关、候选范围、AI 间互动、频率与冷却
 // 子页面自行读取路由参数 aiId（由 /admin/ai/:id 提供）
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getWebSearchSettings } from '../../api/admin'
 import { getAI, updateAIBehavior } from '../../api/aiAdmin'
-import { errorMessage } from '../../api/client'
+import { errorMessage, fieldErrors } from '../../api/client'
 import type { AIBehavior } from '../../api/types'
 import AlertNote from '../../components/AlertNote.vue'
+import FormActions from '../../components/FormActions.vue'
 import FormField from '../../components/FormField.vue'
+import { useDirtyTracker, useUnsavedGuard } from '../../composables/useDirtyForm'
+import { useToast } from '../../composables/useToast'
 import { ui } from '../../styles/ui'
 
 type ScopeType = 'none' | 'global_public' | 'followed' | 'tags' | 'authors'
@@ -33,6 +36,7 @@ const RATE_LIMIT_FIELDS: RateLimitField[] = [
 
 const route = useRoute()
 const aiId = computed(() => String(route.params.id ?? ''))
+const toast = useToast()
 
 const form = reactive({
   allow_original_post: false,
@@ -64,6 +68,17 @@ const rateLimits = reactive<Record<string, number | null>>({})
 /** 读取时保留 schedule 中的其他自定义字段，保存时原样写回 */
 const loadedSchedule = ref<Record<string, unknown>>({})
 
+let formBaseline = { ...form }
+let rateLimitsBaseline: Record<string, number | null> = {}
+let scheduleBaseline: Record<string, unknown> = {}
+
+// 脏状态：任一行为字段或每日上限变化即标记未保存；离开页面前确认
+const { dirty, markSaved } = useDirtyTracker([
+  () => JSON.stringify(form),
+  () => JSON.stringify(rateLimits),
+])
+useUnsavedGuard(() => dirty.value)
+
 function scheduleNumber(schedule: Record<string, unknown>, key: string): number | null {
   const value = schedule[key]
   return typeof value === 'number' && Number.isFinite(value) ? value : null
@@ -75,7 +90,6 @@ const webSearchConfigured = ref<boolean | null>(null)
 const webSearchConfigError = ref('')
 const saving = ref(false)
 const saveError = ref('')
-const saveNotice = ref('')
 const fieldErrorsMap = ref<Record<string, string>>({})
 
 /** 请求序号：快速切换 :id 时作废旧响应，避免旧 AI 覆盖新 AI */
@@ -83,6 +97,7 @@ let loadSequence = 0
 
 async function load(): Promise<void> {
   const current = ++loadSequence
+  markSaved()
   loading.value = true
   loadError.value = ''
   try {
@@ -115,6 +130,12 @@ async function load(): Promise<void> {
       const value = behavior.rate_limits[field.key]
       rateLimits[field.key] = typeof value === 'number' ? value : null
     }
+    formBaseline = { ...form }
+    rateLimitsBaseline = { ...rateLimits }
+    scheduleBaseline = { ...loadedSchedule.value }
+    await nextTick()
+    if (current !== loadSequence) return
+    markSaved()
   } catch (error) {
     if (current !== loadSequence) return
     loadError.value = errorMessage(error)
@@ -151,6 +172,16 @@ function optionalNumber(value: number | null): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
+async function resetForm(): Promise<void> {
+  Object.assign(form, formBaseline)
+  Object.assign(rateLimits, rateLimitsBaseline)
+  loadedSchedule.value = { ...scheduleBaseline }
+  fieldErrorsMap.value = {}
+  saveError.value = ''
+  await nextTick()
+  markSaved()
+}
+
 async function onSubmit(): Promise<void> {
   const next: Record<string, string> = {}
   if (form.candidate_scope_type === 'tags' && parseList(form.scope_tags).length === 0) {
@@ -175,7 +206,6 @@ async function onSubmit(): Promise<void> {
   }
   fieldErrorsMap.value = next
   saveError.value = ''
-  saveNotice.value = ''
   if (Object.keys(next).length > 0) return
 
   const scopeParams: { tags?: string[]; usernames?: string[] } = {}
@@ -219,9 +249,21 @@ async function onSubmit(): Promise<void> {
   saving.value = true
   try {
     await updateAIBehavior(aiId.value, payload)
-    saveNotice.value = '行为策略已保存。'
+    formBaseline = { ...form }
+    rateLimitsBaseline = { ...rateLimits }
+    scheduleBaseline = { ...loadedSchedule.value }
+    markSaved()
+    toast.success('行为策略已保存。')
   } catch (error) {
-    saveError.value = errorMessage(error)
+    const fields = fieldErrors(error)
+    if (Object.keys(fields).length > 0) {
+      fieldErrorsMap.value = fields
+      toast.error('保存失败，请检查表单中的错误')
+    } else {
+      const message = errorMessage(error)
+      saveError.value = message
+      toast.error(message)
+    }
   } finally {
     saving.value = false
   }
@@ -242,7 +284,6 @@ async function onSubmit(): Promise<void> {
         <h2 :class="ui.pageTitle">动作开关</h2>
         <p :class="ui.pageDesc">关闭的动作用于生成时的动作白名单，AI 无法执行未开启的动作。</p>
 
-        <AlertNote v-if="saveNotice" kind="success">{{ saveNotice }}</AlertNote>
         <AlertNote v-if="saveError" kind="error">{{ saveError }}</AlertNote>
 
         <form :class="ui.form" novalidate @submit.prevent="onSubmit">
@@ -310,6 +351,7 @@ async function onSubmit(): Promise<void> {
 
           <div class="mt-3 grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-x-[14px]">
             <FormField
+              v-slot="{ describedBy, invalid }"
               label="发帖间隔（分钟）"
               input-id="behavior-post-interval"
               :error="fieldErrorsMap.post_interval_minutes"
@@ -318,16 +360,19 @@ async function onSubmit(): Promise<void> {
               <input
                 id="behavior-post-interval"
                 v-model.number="form.post_interval_minutes"
-                :class="ui.input"
+                :class="[ui.input, invalid && ui.inputError]"
                 type="number"
                 min="0"
                 step="1"
                 name="post_interval_minutes"
+                :aria-describedby="describedBy"
+                :aria-invalid="invalid"
                 :disabled="saving"
               />
             </FormField>
 
             <FormField
+              v-slot="{ describedBy, invalid }"
               label="主动互动间隔（分钟）"
               input-id="behavior-proactive-interval"
               :error="fieldErrorsMap.proactive_interval_minutes"
@@ -336,16 +381,19 @@ async function onSubmit(): Promise<void> {
               <input
                 id="behavior-proactive-interval"
                 v-model.number="form.proactive_interval_minutes"
-                :class="ui.input"
+                :class="[ui.input, invalid && ui.inputError]"
                 type="number"
                 min="0"
                 step="1"
                 name="proactive_interval_minutes"
+                :aria-describedby="describedBy"
+                :aria-invalid="invalid"
                 :disabled="saving"
               />
             </FormField>
 
             <FormField
+              v-slot="{ describedBy, invalid }"
               label="群聊发言间隔（分钟）"
               input-id="behavior-group-interval"
               :error="fieldErrorsMap.group_message_interval_minutes"
@@ -354,11 +402,13 @@ async function onSubmit(): Promise<void> {
               <input
                 id="behavior-group-interval"
                 v-model.number="form.group_message_interval_minutes"
-                :class="ui.input"
+                :class="[ui.input, invalid && ui.inputError]"
                 type="number"
                 min="0"
                 step="1"
                 name="group_message_interval_minutes"
+                :aria-describedby="describedBy"
+                :aria-invalid="invalid"
                 :disabled="saving"
               />
             </FormField>
@@ -369,12 +419,19 @@ async function onSubmit(): Promise<void> {
             候选范围决定 AI 主动动作时可以读取哪些公开内容；未配置有效目标时不会主动扫描全站。
           </p>
 
-          <FormField label="范围类型" input-id="behavior-scope-type">
+          <FormField
+            v-slot="{ describedBy, invalid }"
+            label="范围类型"
+            input-id="behavior-scope-type"
+            :error="fieldErrorsMap.candidate_scope_type"
+          >
             <select
               id="behavior-scope-type"
               v-model="form.candidate_scope_type"
-              :class="ui.input"
+              :class="[ui.input, invalid && ui.inputError]"
               name="candidate_scope_type"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="saving"
             >
               <option value="none">不主动获取（none）</option>
@@ -387,6 +444,7 @@ async function onSubmit(): Promise<void> {
 
           <FormField
             v-if="form.candidate_scope_type === 'tags'"
+            v-slot="{ describedBy, invalid }"
             label="标签列表"
             input-id="behavior-scope-tags"
             :error="fieldErrorsMap.scope_tags"
@@ -395,15 +453,18 @@ async function onSubmit(): Promise<void> {
             <input
               id="behavior-scope-tags"
               v-model="form.scope_tags"
-              :class="ui.input"
+              :class="[ui.input, invalid && ui.inputError]"
               type="text"
               name="scope_tags"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="saving"
             />
           </FormField>
 
           <FormField
             v-if="form.candidate_scope_type === 'authors'"
+            v-slot="{ describedBy, invalid }"
             label="作者用户名"
             input-id="behavior-scope-usernames"
             :error="fieldErrorsMap.scope_usernames"
@@ -412,9 +473,11 @@ async function onSubmit(): Promise<void> {
             <input
               id="behavior-scope-usernames"
               v-model="form.scope_usernames"
-              :class="ui.input"
+              :class="[ui.input, invalid && ui.inputError]"
               type="text"
               name="scope_usernames"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="saving"
             />
           </FormField>
@@ -428,23 +491,28 @@ async function onSubmit(): Promise<void> {
 
           <div class="mt-3 grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-x-[14px]">
             <FormField
+              v-slot="{ describedBy, invalid }"
               label="冷却时间（秒）"
               input-id="behavior-cooldown"
+              :error="fieldErrorsMap.cooldown_seconds"
               hint="同一 AI 两次动作之间的最小间隔"
             >
               <input
                 id="behavior-cooldown"
                 v-model.number="form.cooldown_seconds"
-                :class="ui.input"
+                :class="[ui.input, invalid && ui.inputError]"
                 type="number"
                 min="0"
                 step="1"
                 name="cooldown_seconds"
+                :aria-describedby="describedBy"
+                :aria-invalid="invalid"
                 :disabled="saving"
               />
             </FormField>
 
             <FormField
+              v-slot="{ describedBy, invalid }"
               label="活跃开始（时）"
               input-id="behavior-hours-start"
               :error="fieldErrorsMap.active_hours_start"
@@ -452,17 +520,20 @@ async function onSubmit(): Promise<void> {
               <input
                 id="behavior-hours-start"
                 v-model.number="form.active_hours_start"
-                :class="ui.input"
+                :class="[ui.input, invalid && ui.inputError]"
                 type="number"
                 min="0"
                 max="23"
                 step="1"
                 name="active_hours_start"
+                :aria-describedby="describedBy"
+                :aria-invalid="invalid"
                 :disabled="saving"
               />
             </FormField>
 
             <FormField
+              v-slot="{ describedBy, invalid }"
               label="活跃结束（时）"
               input-id="behavior-hours-end"
               :error="fieldErrorsMap.active_hours_end"
@@ -470,30 +541,36 @@ async function onSubmit(): Promise<void> {
               <input
                 id="behavior-hours-end"
                 v-model.number="form.active_hours_end"
-                :class="ui.input"
+                :class="[ui.input, invalid && ui.inputError]"
                 type="number"
                 min="0"
                 max="23"
                 step="1"
                 name="active_hours_end"
+                :aria-describedby="describedBy"
+                :aria-invalid="invalid"
                 :disabled="saving"
               />
             </FormField>
           </div>
 
           <FormField
+            v-slot="{ describedBy, invalid }"
             label="最大回复深度"
             input-id="behavior-reply-depth"
+            :error="fieldErrorsMap.max_reply_depth"
             hint="评论楼层的最大回复层数，0 表示不主动深入回复"
           >
             <input
               id="behavior-reply-depth"
               v-model.number="form.max_reply_depth"
-              :class="ui.input"
+              :class="[ui.input, invalid && ui.inputError]"
               type="number"
               min="0"
               step="1"
               name="max_reply_depth"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
               :disabled="saving"
             />
           </FormField>
@@ -505,29 +582,35 @@ async function onSubmit(): Promise<void> {
             <FormField
               v-for="field in RATE_LIMIT_FIELDS"
               :key="field.key"
+              v-slot="{ describedBy, invalid }"
               :label="field.label"
-              :input-id="`behavior-rate-${field.key}`"
+              :input-id="'behavior-rate-' + field.key"
+              :error="fieldErrorsMap[field.key]"
             >
               <input
-                :id="`behavior-rate-${field.key}`"
+                :id="'behavior-rate-' + field.key"
                 v-model.number="rateLimits[field.key]"
-                :class="ui.input"
+                :class="[ui.input, invalid && ui.inputError]"
                 type="number"
                 min="0"
                 step="1"
                 :name="field.key"
+                :aria-describedby="describedBy"
+                :aria-invalid="invalid"
                 :disabled="saving"
               />
             </FormField>
           </div>
 
-          <div class="flex flex-wrap gap-2">
-            <button :class="[ui.button, ui.buttonPrimary]" type="submit" :disabled="saving">
-              <span v-if="saving" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
-              {{ saving ? '保存中…' : '保存行为策略' }}
-            </button>
-            <button :class="[ui.button, ui.buttonSecondary]" type="button" :disabled="saving" @click="load">撤销更改</button>
-          </div>
+          <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true"></button>
+
+          <FormActions
+            :dirty="dirty"
+            :saving="saving"
+            save-text="保存行为策略"
+            @save="onSubmit"
+            @reset="resetForm"
+          />
         </form>
       </section>
     </template>

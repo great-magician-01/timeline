@@ -1,14 +1,18 @@
 <script setup lang="ts">
 // A-07 模型接口预设：OpenAI 兼容接口的增删改查与连接测试
 // 安全约定：任何位置都不显示完整 API Key，接口只返回掩码。
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { createProvider, deleteProvider, listProviders, testProvider, updateProvider } from '../../api/aiAdmin'
 import { errorMessage, fieldErrors } from '../../api/client'
 import type { ModelProvider, ProviderTestResult } from '../../api/types'
-import AlertNote from '../../components/AlertNote.vue'
 import AppIcon from '../../components/AppIcon.vue'
+import DataTable from '../../components/DataTable.vue'
+import type { TableColumn } from '../../components/DataTable.vue'
 import FormField from '../../components/FormField.vue'
+import { useConfirm } from '../../composables/useConfirm'
 import { useCursorList } from '../../composables/useCursorList'
+import { useListQuery } from '../../composables/useListQuery'
+import { useToast } from '../../composables/useToast'
 import { formatDateTime } from '../../utils/datetime'
 import { ui } from '../../styles/ui'
 
@@ -23,10 +27,18 @@ interface TestState {
   error: string
 }
 
-const filters = reactive({
-  q: '',
-  status: '' as '' | 'enabled' | 'disabled',
-})
+const COLUMNS: TableColumn[] = [
+  { key: 'name', label: '名称' },
+  { key: 'base_url', label: 'Base URL' },
+  { key: 'model', label: '默认模型' },
+  { key: 'key', label: '密钥' },
+  { key: 'status', label: '状态' },
+  { key: 'ai_count', label: '关联 AI', align: 'right' },
+  { key: 'test', label: '连接测试' },
+]
+
+// 筛选条件同步到地址栏（?q=&status=），刷新与回退都能保留
+const { filters, apply, reset, hasActive } = useListQuery({ q: '', status: '' })
 
 const {
   items,
@@ -37,24 +49,51 @@ const {
   loaded,
   reload,
   loadMore,
+  prepend,
 } = useCursorList<ModelProvider, ProviderFilters>({
   fetch: (params) => listProviders(params),
   params: () => ({
     q: filters.q.trim() || undefined,
-    status: filters.status || undefined,
+    status: (filters.status || undefined) as 'enabled' | 'disabled' | undefined,
   }),
 })
 
 const initialLoading = computed(() => !loaded.value && !listError.value)
 
-function onSearch(): void {
-  void reload()
+// 输入即筛：180ms 防抖
+let filterTimer: ReturnType<typeof setTimeout> | null = null
+watch(filters, () => {
+  if (filterTimer !== null) clearTimeout(filterTimer)
+  filterTimer = setTimeout(() => {
+    filterTimer = null
+    apply()
+    items.value = []
+    void reload()
+  }, 180)
+})
+
+onBeforeUnmount(() => {
+  if (filterTimer !== null) clearTimeout(filterTimer)
+})
+
+const { confirm } = useConfirm()
+const toast = useToast()
+
+/** 判断预设是否仍符合当前筛选；用于增改后决定就地更新还是移除 */
+function providerMatchesFilters(provider: ModelProvider): boolean {
+  if (filters.status === 'enabled' && !provider.is_enabled) return false
+  if (filters.status === 'disabled' && provider.is_enabled) return false
+  const q = filters.q.trim().toLowerCase()
+  if (q && !provider.name.toLowerCase().includes(q)) return false
+  return true
 }
 
-function setStatus(value: '' | 'enabled' | 'disabled'): void {
-  if (filters.status === value) return
-  filters.status = value
-  void reload()
+function applyProviderUpdate(provider: ModelProvider): void {
+  if (!providerMatchesFilters(provider)) {
+    items.value = items.value.filter((item) => item.id !== provider.id)
+    return
+  }
+  items.value = items.value.map((item) => (item.id === provider.id ? provider : item))
 }
 
 // ---------- 新建预设 ----------
@@ -62,8 +101,6 @@ const showCreate = ref(false)
 const createForm = reactive({ name: '', base_url: '', api_key: '', default_model: '' })
 const createErrors = ref<Record<string, string>>({})
 const creating = ref(false)
-const createError = ref('')
-const createNotice = ref('')
 
 function resetCreateForm(): void {
   createForm.name = ''
@@ -87,10 +124,8 @@ async function onCreate(): Promise<void> {
   if (Object.keys(next).length > 0) return
 
   creating.value = true
-  createError.value = ''
-  createNotice.value = ''
   try {
-    await createProvider({
+    const result = await createProvider({
       name: createForm.name.trim(),
       base_url: createForm.base_url.trim(),
       api_key: createForm.api_key.trim(),
@@ -98,22 +133,27 @@ async function onCreate(): Promise<void> {
     })
     resetCreateForm()
     showCreate.value = false
-    createNotice.value = '预设已创建。密钥只提交给后端保存，页面不会回显。'
-    await reload()
+    if (providerMatchesFilters(result.provider)) prepend(result.provider)
+    toast.success('预设已创建', { description: '密钥只提交给后端保存，页面不会回显。' })
   } catch (error) {
     const fields = fieldErrors(error)
     if (Object.keys(fields).length > 0) createErrors.value = fields
-    else createError.value = errorMessage(error)
+    else toast.error(errorMessage(error))
   } finally {
     creating.value = false
   }
 }
 
-// ---------- 行内编辑 ----------
+// ---------- 编辑预设 ----------
 const editingId = ref<string | null>(null)
 const editForm = reactive({ name: '', base_url: '', default_model: '', api_key: '', is_enabled: true })
 const editErrors = ref<Record<string, string>>({})
 const savingEdit = ref(false)
+
+const editingProvider = computed<ModelProvider | null>(
+  () => items.value.find((item) => item.id === editingId.value) ?? null,
+)
+const editSection = ref<HTMLElement | null>(null)
 
 function startEdit(provider: ModelProvider): void {
   editingId.value = provider.id
@@ -123,8 +163,7 @@ function startEdit(provider: ModelProvider): void {
   editForm.api_key = ''
   editForm.is_enabled = provider.is_enabled
   editErrors.value = {}
-  actionError.value = ''
-  actionNotice.value = ''
+  void nextTick(() => editSection.value?.scrollIntoView?.({ block: 'nearest' }))
 }
 
 function cancelEdit(): void {
@@ -132,7 +171,9 @@ function cancelEdit(): void {
   editErrors.value = {}
 }
 
-async function onSaveEdit(provider: ModelProvider): Promise<void> {
+async function onSaveEdit(): Promise<void> {
+  const provider = editingProvider.value
+  if (!provider) return
   const next: Record<string, string> = {}
   if (!editForm.name.trim()) next.name = '请输入预设名称'
   if (!editForm.base_url.trim()) {
@@ -145,10 +186,8 @@ async function onSaveEdit(provider: ModelProvider): Promise<void> {
   if (Object.keys(next).length > 0) return
 
   savingEdit.value = true
-  actionError.value = ''
-  actionNotice.value = ''
   try {
-    await updateProvider(provider.id, {
+    const result = await updateProvider(provider.id, {
       name: editForm.name.trim(),
       base_url: editForm.base_url.trim(),
       default_model: editForm.default_model.trim(),
@@ -157,12 +196,12 @@ async function onSaveEdit(provider: ModelProvider): Promise<void> {
       ...(editForm.api_key.trim() ? { api_key: editForm.api_key.trim() } : {}),
     })
     editingId.value = null
-    actionNotice.value = '预设已更新。'
-    await reload()
+    applyProviderUpdate(result.provider)
+    toast.success('预设已更新')
   } catch (error) {
     const fields = fieldErrors(error)
     if (Object.keys(fields).length > 0) editErrors.value = fields
-    else actionError.value = errorMessage(error)
+    else toast.error(errorMessage(error))
   } finally {
     savingEdit.value = false
   }
@@ -171,8 +210,6 @@ async function onSaveEdit(provider: ModelProvider): Promise<void> {
 // ---------- 连接测试 / 删除 ----------
 const testStates = ref<Record<string, TestState>>({})
 const busyId = ref<string | null>(null)
-const actionError = ref('')
-const actionNotice = ref('')
 
 function testStateOf(id: string): TestState | undefined {
   return testStates.value[id]
@@ -189,22 +226,22 @@ async function onTest(provider: ModelProvider): Promise<void> {
 }
 
 async function onDelete(provider: ModelProvider): Promise<void> {
-  if (
-    !window.confirm(
-      `确认删除预设「${provider.name}」？删除为逻辑删除：已有 AI 引用该预设时后端会拒绝（需先停用并迁移关联 AI）。`,
-    )
-  ) {
-    return
-  }
+  const confirmed = await confirm({
+    title: '删除预设「' + provider.name + '」？',
+    description: '删除为逻辑删除；已有 AI 引用该预设时后端会拒绝，需要先停用并迁移关联 AI。',
+    confirmText: '删除预设',
+    danger: true,
+    icon: 'trash',
+  })
+  if (!confirmed) return
   busyId.value = provider.id
-  actionError.value = ''
-  actionNotice.value = ''
   try {
     await deleteProvider(provider.id)
-    actionNotice.value = `预设「${provider.name}」已删除。`
-    await reload()
+    items.value = items.value.filter((item) => item.id !== provider.id)
+    if (editingId.value === provider.id) editingId.value = null
+    toast.success('预设「' + provider.name + '」已删除')
   } catch (error) {
-    actionError.value = errorMessage(error)
+    toast.error(errorMessage(error))
   } finally {
     busyId.value = null
   }
@@ -213,7 +250,7 @@ async function onDelete(provider: ModelProvider): Promise<void> {
 function modelPreview(result: ProviderTestResult | null): string {
   if (!result?.models || result.models.length === 0) return ''
   const head = result.models.slice(0, 3).join('、')
-  return result.models.length > 3 ? `${head} 等 ${result.models.length} 个模型` : head
+  return result.models.length > 3 ? head + ' 等 ' + result.models.length + ' 个模型' : head
 }
 </script>
 
@@ -232,8 +269,6 @@ function modelPreview(result: ProviderTestResult | null): string {
       </div>
 
       <form v-if="showCreate" :class="ui.form" novalidate @submit.prevent="onCreate">
-        <AlertNote v-if="createError" kind="error">{{ createError }}</AlertNote>
-
         <FormField label="预设名称" input-id="provider-name" :error="createErrors.name" hint="例如「内部网关」「生产 OpenAI」">
           <input
             id="provider-name"
@@ -305,232 +340,207 @@ function modelPreview(result: ProviderTestResult | null): string {
       </form>
     </section>
 
-    <section :class="[ui.card, ui.cardPad]">
-      <form class="flex gap-2" @submit.prevent="onSearch">
-        <div class="relative min-w-0 flex-1">
-          <AppIcon name="search" :size="17" class="pointer-events-none absolute top-1/2 left-[11px] -translate-y-1/2 text-ink-3" />
+    <section v-if="editingProvider" ref="editSection" :class="[ui.card, ui.cardPad]">
+      <div class="flex flex-wrap items-start gap-2">
+        <div>
+          <h3 class="m-0 text-[14.5px] font-bold">编辑预设：{{ editingProvider.name }}</h3>
+          <p :class="ui.pageDesc">API Key 留空表示不变更既有密钥；保存后页面只显示掩码。</p>
+        </div>
+        <button
+          :class="[ui.button, ui.buttonGhost, ui.buttonSmall, 'ml-auto']"
+          type="button"
+          :disabled="savingEdit"
+          @click="cancelEdit"
+        >
+          收起编辑
+        </button>
+      </div>
+
+      <form class="mt-4 max-w-[620px]" novalidate @submit.prevent="onSaveEdit">
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-x-[14px]">
+          <FormField label="名称" input-id="edit-name" :error="editErrors.name">
+            <input
+              id="edit-name"
+              v-model="editForm.name"
+              :class="ui.input"
+              type="text"
+              name="edit_name"
+              :disabled="savingEdit"
+            />
+          </FormField>
+
+          <FormField label="Base URL" input-id="edit-base-url" :error="editErrors.base_url">
+            <input
+              id="edit-base-url"
+              v-model="editForm.base_url"
+              :class="ui.input"
+              type="url"
+              name="edit_base_url"
+              :disabled="savingEdit"
+            />
+          </FormField>
+
+          <FormField label="默认模型" input-id="edit-default-model" :error="editErrors.default_model">
+            <input
+              id="edit-default-model"
+              v-model="editForm.default_model"
+              :class="ui.input"
+              type="text"
+              name="edit_default_model"
+              :disabled="savingEdit"
+            />
+          </FormField>
+
+          <FormField
+            label="API Key"
+            input-id="edit-api-key"
+            :error="editErrors.api_key"
+            hint="留空表示不变更既有密钥"
+          >
+            <input
+              id="edit-api-key"
+              v-model="editForm.api_key"
+              :class="ui.input"
+              type="password"
+              name="edit_api_key"
+              autocomplete="off"
+              placeholder="留空不修改"
+              :disabled="savingEdit"
+            />
+          </FormField>
+        </div>
+
+        <label :class="ui.switch">
+          <input v-model="editForm.is_enabled" :class="ui.switchInput" type="checkbox" :disabled="savingEdit" />
+          <span>{{ editForm.is_enabled ? '启用该预设' : '停用该预设' }}</span>
+        </label>
+
+        <div class="mt-[14px] flex flex-wrap gap-[6px]">
+          <button :class="[ui.button, ui.buttonPrimary, ui.buttonSmall]" type="submit" :disabled="savingEdit">
+            <span v-if="savingEdit" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
+            {{ savingEdit ? '保存中…' : '保存修改' }}
+          </button>
+          <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]" type="button" :disabled="savingEdit" @click="cancelEdit">
+            取消
+          </button>
+        </div>
+
+        <p :class="[ui.muted, 'm-0 mt-3']">创建于 {{ formatDateTime(editingProvider.created_at) }}</p>
+      </form>
+    </section>
+
+    <DataTable
+      :columns="COLUMNS"
+      :items="items"
+      :loading="loading || initialLoading"
+      :loading-more="loadingMore"
+      :error="listError"
+      :has-more="hasMore"
+      @load-more="loadMore"
+      @retry="reload"
+    >
+      <template #filters>
+        <div class="relative min-w-[160px] flex-[1_1_240px]">
+          <AppIcon
+            name="search"
+            :size="16"
+            class="pointer-events-none absolute top-1/2 left-[11px] -translate-y-1/2 text-ink-3"
+          />
           <input
             v-model="filters.q"
-            :class="[ui.input, 'pl-9!']"
+            :class="[ui.input, ui.filterInput, 'pl-9!']"
             type="search"
             name="q"
             placeholder="搜索预设名称"
             aria-label="搜索预设名称"
           />
         </div>
-        <button :class="[ui.button, ui.buttonPrimary]" type="submit" :disabled="loading">查询</button>
-      </form>
+        <select v-model="filters.status" :class="[ui.input, ui.filterSelect]" aria-label="启用状态筛选">
+          <option value="">全部状态</option>
+          <option value="enabled">已启用</option>
+          <option value="disabled">已停用</option>
+        </select>
+        <button
+          v-if="hasActive()"
+          :class="[ui.button, ui.buttonGhost, ui.buttonSmall]"
+          type="button"
+          @click="reset"
+        >
+          重置
+        </button>
+        <span :class="ui.filterCount">{{ items.length }} 个</span>
+      </template>
 
-      <div class="mt-3 flex flex-wrap gap-2">
-        <div :class="ui.segment" role="group" aria-label="启用状态筛选">
-          <button type="button" :class="[ui.segmentButton, filters.status === '' ? ui.segmentButtonActive : '']" @click="setStatus('')">全部</button>
-          <button type="button" :class="[ui.segmentButton, filters.status === 'enabled' ? ui.segmentButtonActive : '']" @click="setStatus('enabled')">
-            已启用
+      <template #cell="{ item, column }">
+        <span v-if="column.key === 'name'" class="block min-w-[140px]">
+          <span class="font-bold">{{ item.name }}</span>
+          <span :class="[ui.mono, 'block max-w-[150px] overflow-hidden text-ellipsis whitespace-nowrap text-[11.5px] text-ink-3']">{{ item.id }}</span>
+          <span v-if="item.ai_count > 0" class="mt-[2px] block text-[11.5px] text-ink-3">
+            已有 {{ item.ai_count }} 个 AI 关联，删除会被后端拒绝。
+          </span>
+        </span>
+        <span
+          v-else-if="column.key === 'base_url'"
+          :class="[ui.mono, 'block max-w-[260px] text-[12.5px] [word-break:break-all]']"
+        >{{ item.base_url }}</span>
+        <span v-else-if="column.key === 'model'" :class="ui.mono">{{ item.default_model }}</span>
+        <span v-else-if="column.key === 'key'" :class="[ui.mono, ui.muted]">{{ item.api_key_masked || '未设置' }}</span>
+        <span v-else-if="column.key === 'status'" :class="[ui.badge, item.is_enabled ? '' : ui.badgeMuted]">
+          {{ item.is_enabled ? '已启用' : '已停用' }}
+        </span>
+        <span v-else-if="column.key === 'ai_count'" :class="ui.mono">{{ item.ai_count }}</span>
+        <span v-else-if="column.key === 'test'" class="block max-w-[280px] text-[12.5px] leading-[1.6] [word-break:break-word]">
+          <span v-if="testStateOf(item.id)?.testing" :class="[ui.muted, 'inline-flex items-center gap-[6px]']">
+            <span :class="ui.spinner" aria-hidden="true"></span> 测试中…
+          </span>
+          <template v-else-if="testStateOf(item.id)?.result">
+            <span v-if="testStateOf(item.id)?.result?.ok" class="text-green">
+              连接正常 · {{ testStateOf(item.id)?.result?.latency_ms }} ms
+              <span
+                v-if="modelPreview(testStateOf(item.id)?.result ?? null)"
+                class="mt-[2px] block text-[11.5px] text-ink-3"
+              >
+                {{ modelPreview(testStateOf(item.id)?.result ?? null) }}
+              </span>
+            </span>
+            <span v-else class="text-red">
+              连接失败：{{ testStateOf(item.id)?.result?.error || '未返回错误详情' }}
+            </span>
+          </template>
+          <span v-else-if="testStateOf(item.id)?.error" class="text-red">{{ testStateOf(item.id)?.error }}</span>
+          <span v-else :class="ui.muted">—</span>
+        </span>
+      </template>
+
+      <template #actions="{ item }">
+        <div class="flex flex-wrap gap-[6px]">
+          <button
+            :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
+            type="button"
+            @click="editingId === item.id ? cancelEdit() : startEdit(item)"
+          >
+            {{ editingId === item.id ? '收起编辑' : '编辑' }}
           </button>
-          <button type="button" :class="[ui.segmentButton, filters.status === 'disabled' ? ui.segmentButtonActive : '']" @click="setStatus('disabled')">
-            已停用
+          <button
+            :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
+            type="button"
+            :disabled="testStateOf(item.id)?.testing === true"
+            @click="onTest(item)"
+          >
+            {{ testStateOf(item.id)?.testing ? '测试中…' : '测试连接' }}
+          </button>
+          <button
+            :class="[ui.button, ui.buttonDanger, ui.buttonSmall]"
+            type="button"
+            :disabled="busyId === item.id"
+            @click="onDelete(item)"
+          >
+            {{ busyId === item.id ? '删除中…' : '删除' }}
           </button>
         </div>
-      </div>
-    </section>
+      </template>
 
-    <AlertNote v-if="createNotice" kind="success">{{ createNotice }}</AlertNote>
-    <AlertNote v-if="actionNotice" kind="success">{{ actionNotice }}</AlertNote>
-    <AlertNote v-if="actionError" kind="error">{{ actionError }}</AlertNote>
-
-    <p v-if="initialLoading" :class="[ui.card, ui.cardPad, ui.loadingRow]"><span :class="ui.spinner" aria-hidden="true"></span> 加载中…</p>
-
-    <template v-else-if="listError && items.length === 0">
-      <AlertNote kind="error">{{ listError }}</AlertNote>
-      <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'self-start']" type="button" @click="reload">重试</button>
-    </template>
-
-    <section v-else-if="items.length === 0" :class="[ui.card, ui.cardPad]">
-      <div :class="ui.empty">
-        <AppIcon name="key" :size="26" :class="ui.emptyIcon" />
-        <strong :class="ui.emptyStrong">还没有模型接口预设</strong>
-        <p :class="ui.emptyText">先创建一个 OpenAI 兼容预设，再为 AI 配置模型。</p>
-      </div>
-    </section>
-
-    <template v-else>
-      <section :class="[ui.card, 'overflow-hidden']">
-        <div class="overflow-x-auto">
-          <table class="w-full border-collapse text-[13.5px] [&_th]:whitespace-nowrap [&_th]:border-b [&_th]:border-solid [&_th]:border-border [&_th]:px-3 [&_th]:py-[10px] [&_th]:text-left [&_th]:text-[12.5px] [&_th]:font-semibold [&_th]:text-ink-3 [&_td]:border-b [&_td]:border-solid [&_td]:border-border [&_td]:px-3 [&_td]:py-[10px] [&_td]:align-top [&_tbody_tr:last-child_td]:border-b-0">
-            <thead>
-              <tr>
-                <th>名称</th>
-                <th>Base URL</th>
-                <th>默认模型</th>
-                <th>密钥</th>
-                <th>状态</th>
-                <th>关联 AI</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              <template v-for="provider in items" :key="provider.id">
-                <tr>
-                  <td class="min-w-[140px]">
-                    <span class="font-bold">{{ provider.name }}</span>
-                    <span :class="[ui.mono, 'block max-w-[150px] overflow-hidden text-ellipsis whitespace-nowrap text-[11.5px] text-ink-3']">{{ provider.id }}</span>
-                  </td>
-                  <td :class="[ui.mono, 'max-w-[260px] text-[12.5px] [word-break:break-all]']">{{ provider.base_url }}</td>
-                  <td :class="ui.mono">{{ provider.default_model }}</td>
-                  <td :class="[ui.mono, ui.muted]">{{ provider.api_key_masked || '未设置' }}</td>
-                  <td>
-                    <span :class="[ui.badge, provider.is_enabled ? '' : ui.badgeMuted]">
-                      {{ provider.is_enabled ? '已启用' : '已停用' }}
-                    </span>
-                  </td>
-                  <td :class="ui.mono">{{ provider.ai_count }}</td>
-                  <td class="min-w-[220px]">
-                    <div class="flex flex-wrap gap-[6px]">
-                      <button
-                        :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
-                        type="button"
-                        @click="editingId === provider.id ? cancelEdit() : startEdit(provider)"
-                      >
-                        {{ editingId === provider.id ? '收起编辑' : '编辑' }}
-                      </button>
-                      <button
-                        :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
-                        type="button"
-                        :disabled="testStateOf(provider.id)?.testing === true"
-                        @click="onTest(provider)"
-                      >
-                        {{ testStateOf(provider.id)?.testing ? '测试中…' : '测试连接' }}
-                      </button>
-                      <button
-                        :class="[ui.button, ui.buttonDanger, ui.buttonSmall]"
-                        type="button"
-                        :disabled="busyId === provider.id"
-                        @click="onDelete(provider)"
-                      >
-                        {{ busyId === provider.id ? '删除中…' : '删除' }}
-                      </button>
-                    </div>
-
-                    <p v-if="testStateOf(provider.id)?.testing" class="m-0 mt-2 flex items-center gap-[6px] text-[12.5px] leading-[1.6] text-ink-3">
-                      <span :class="ui.spinner" aria-hidden="true"></span> 正在请求模型列表…
-                    </p>
-                    <p
-                      v-else-if="testStateOf(provider.id)?.result"
-                      :class="[ui.muted, 'm-0 mt-2 flex items-center gap-[6px] text-[12.5px]! leading-[1.6]', testStateOf(provider.id)?.result?.ok ? 'text-green!' : '']"
-                    >
-                      <template v-if="testStateOf(provider.id)?.result?.ok">
-                        连接正常 · {{ testStateOf(provider.id)?.result?.latency_ms }} ms<template
-                          v-if="modelPreview(testStateOf(provider.id)?.result ?? null)"
-                        >
-                          · {{ modelPreview(testStateOf(provider.id)?.result ?? null) }}</template
-                        >
-                      </template>
-                      <template v-else>
-                        连接失败：{{ testStateOf(provider.id)?.result?.error || '未返回错误详情' }}
-                      </template>
-                    </p>
-                    <p v-else-if="testStateOf(provider.id)?.error" class="m-0 mt-2 flex items-center gap-[6px] text-[12.5px] leading-[1.6] text-red">
-                      {{ testStateOf(provider.id)?.error }}
-                    </p>
-
-                    <p v-if="provider.ai_count > 0" class="m-0 mt-2 flex items-center gap-[6px] text-[12.5px] leading-[1.6] text-ink-3">
-                      已有 {{ provider.ai_count }} 个 AI 关联，删除会被后端拒绝。
-                    </p>
-                  </td>
-                </tr>
-
-                <tr v-if="editingId === provider.id" class="[&>td]:bg-surface-subtle">
-                  <td colspan="7">
-                    <form class="max-w-[620px]" novalidate @submit.prevent="onSaveEdit(provider)">
-                      <div class="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-x-[14px]">
-                        <FormField label="名称" input-id="edit-name" :error="editErrors.name">
-                          <input
-                            id="edit-name"
-                            v-model="editForm.name"
-                            :class="ui.input"
-                            type="text"
-                            name="edit_name"
-                            :disabled="savingEdit"
-                          />
-                        </FormField>
-
-                        <FormField label="Base URL" input-id="edit-base-url" :error="editErrors.base_url">
-                          <input
-                            id="edit-base-url"
-                            v-model="editForm.base_url"
-                            :class="ui.input"
-                            type="url"
-                            name="edit_base_url"
-                            :disabled="savingEdit"
-                          />
-                        </FormField>
-
-                        <FormField label="默认模型" input-id="edit-default-model" :error="editErrors.default_model">
-                          <input
-                            id="edit-default-model"
-                            v-model="editForm.default_model"
-                            :class="ui.input"
-                            type="text"
-                            name="edit_default_model"
-                            :disabled="savingEdit"
-                          />
-                        </FormField>
-
-                        <FormField
-                          label="API Key"
-                          input-id="edit-api-key"
-                          :error="editErrors.api_key"
-                          hint="留空表示不变更既有密钥"
-                        >
-                          <input
-                            id="edit-api-key"
-                            v-model="editForm.api_key"
-                            :class="ui.input"
-                            type="password"
-                            name="edit_api_key"
-                            autocomplete="off"
-                            placeholder="留空不修改"
-                            :disabled="savingEdit"
-                          />
-                        </FormField>
-                      </div>
-
-                      <label :class="ui.switch">
-                        <input v-model="editForm.is_enabled" :class="ui.switchInput" type="checkbox" :disabled="savingEdit" />
-                        <span>{{ editForm.is_enabled ? '启用该预设' : '停用该预设' }}</span>
-                      </label>
-
-                      <div class="mt-[14px] flex flex-wrap gap-[6px]">
-                        <button :class="[ui.button, ui.buttonPrimary, ui.buttonSmall]" type="submit" :disabled="savingEdit">
-                          <span v-if="savingEdit" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
-                          {{ savingEdit ? '保存中…' : '保存修改' }}
-                        </button>
-                        <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]" type="button" :disabled="savingEdit" @click="cancelEdit">
-                          取消
-                        </button>
-                      </div>
-
-                      <p :class="[ui.muted, 'm-0 mt-3']">创建于 {{ formatDateTime(provider.created_at) }}</p>
-                    </form>
-                  </td>
-                </tr>
-              </template>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="flex justify-center px-4 py-[14px]">
-          <button v-if="hasMore && !loadingMore" :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]" type="button" @click="loadMore">
-            加载更多
-          </button>
-          <p v-else-if="loadingMore" :class="[ui.loadingRow, 'p-0!']">
-            <span :class="ui.spinner" aria-hidden="true"></span> 正在加载…
-          </p>
-          <p v-else :class="[ui.muted, 'm-0']">已加载全部 {{ items.length }} 个预设</p>
-        </div>
-      </section>
-
-      <AlertNote v-if="listError" kind="error">{{ listError }}</AlertNote>
-    </template>
+      <template #empty>还没有匹配的模型接口预设；调整筛选条件，或先创建一个 OpenAI 兼容预设。</template>
+    </DataTable>
   </div>
 </template>

@@ -409,7 +409,7 @@ const saveLabel = computed(() => {
       <p :class="ui.muted">服务端最新版本时间：{{ conflict.updated_at || '未知' }}。请选择保留哪一份内容。</p>
       <div class="mt-2 flex gap-2">
         <button :class="[ui.button, ui.buttonSecondary]" type="button" @click="useServerVersion">使用服务端版本</button>
-        <button :class="[ui.button]" type="button" :disabled="busy" @click="overwriteServer">用我的内容覆盖</button>
+        <button :class="[ui.button, ui.buttonDanger]" type="button" :disabled="busy" @click="overwriteServer">用我的内容覆盖</button>
       </div>
     </div>
 

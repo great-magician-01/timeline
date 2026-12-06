@@ -10,6 +10,8 @@ import { errorMessage } from '../api/client'
 import { deletePost, listMyDrafts } from '../api/posts'
 import type { DraftSummary, Visibility } from '../api/types'
 import { useCursorList } from '../composables/useCursorList'
+import { useConfirm } from '../composables/useConfirm'
+import { useToast } from '../composables/useToast'
 import { ui } from '../styles/ui'
 import { relativeTime } from '../utils/format'
 
@@ -21,9 +23,10 @@ const { items, loading, loadingMore, hasMore, error, loadMore, reload } = useCur
   params: () => ({}),
 })
 
+const { confirm } = useConfirm()
+const toast = useToast()
+
 const deletingId = ref('')
-const notice = ref('')
-const actionError = ref('')
 
 function visibilityLabel(visibility: Visibility): string {
   if (visibility === 'public') return '公开'
@@ -33,19 +36,27 @@ function visibilityLabel(visibility: Visibility): string {
 
 /** 逻辑删除；同时取消未执行的定时任务由后端保证 */
 async function removeDraft(draft: DraftSummary): Promise<void> {
-  if (!window.confirm('删除后草稿不再出现在列表中，其中附件的历史记录仍会保留。确认删除？')) return
-  deletingId.value = draft.id
-  notice.value = ''
-  actionError.value = ''
-  try {
-    await deletePost(draft.id)
-    items.value = items.value.filter((item) => item.id !== draft.id)
-    notice.value = '草稿已删除'
-  } catch (err) {
-    actionError.value = errorMessage(err)
-  } finally {
-    deletingId.value = ''
-  }
+  const removed = await confirm({
+    title: '删除这份草稿？',
+    description: '删除后草稿不再出现在列表中，其中附件的历史记录仍会保留。',
+    confirmText: '删除草稿',
+    danger: true,
+    icon: 'trash',
+    action: async () => {
+      deletingId.value = draft.id
+      try {
+        await deletePost(draft.id)
+      } catch (err) {
+        toast.error(errorMessage(err))
+        throw err
+      } finally {
+        deletingId.value = ''
+      }
+    },
+  })
+  if (!removed) return
+  items.value = items.value.filter((item) => item.id !== draft.id)
+  toast.success('草稿已删除')
 }
 </script>
 
@@ -56,9 +67,6 @@ async function removeDraft(draft: DraftSummary): Promise<void> {
         <h1 :class="[ui.pageTitle]">草稿</h1>
         <p :class="[ui.pageDesc]">草稿只有你自己可见；发布前可以随时继续编辑或删除。</p>
       </header>
-
-      <AlertNote v-if="notice" kind="success">{{ notice }}</AlertNote>
-      <AlertNote v-if="actionError" kind="error">{{ actionError }}</AlertNote>
 
       <div v-if="loading" :class="[ui.card, ui.cardPad]">
         <p :class="[ui.loadingRow]"><span :class="[ui.spinner]" aria-hidden="true"></span> 正在加载草稿…</p>

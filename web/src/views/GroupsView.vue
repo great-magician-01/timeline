@@ -9,7 +9,9 @@ import type { GroupConversation } from '../api/types'
 import AlertNote from '../components/AlertNote.vue'
 import AppIcon from '../components/AppIcon.vue'
 import EmptyState from '../components/EmptyState.vue'
+import { useConfirm } from '../composables/useConfirm'
 import { useCursorList } from '../composables/useCursorList'
+import { useToast } from '../composables/useToast'
 import { refreshGroupUnreadCount } from '../stores/groups'
 import { ui } from '../styles/ui'
 import { relativeTime, timeTitle } from '../utils/format'
@@ -20,11 +22,12 @@ const { items, loading, loadingMore, hasMore, error, loaded, reload, loadMore, p
     params: () => ({}),
   })
 
+const { confirm } = useConfirm()
+const toast = useToast()
+
 const creating = ref(false)
-const createError = ref('')
 const groupName = ref('')
 const memberInput = ref('')
-const actionError = ref('')
 const busyId = ref('')
 
 async function submitCreate(): Promise<void> {
@@ -35,14 +38,14 @@ async function submitCreate(): Promise<void> {
     .map((entry) => entry.trim())
     .filter(Boolean)
   creating.value = true
-  createError.value = ''
   try {
     const result = await createGroup(name, usernames)
     groupName.value = ''
     memberInput.value = ''
     prepend(result.group)
+    toast.success(`群聊「${name}」已创建`)
   } catch (err) {
-    createError.value = errorMessage(err)
+    toast.error(errorMessage(err))
   } finally {
     creating.value = false
   }
@@ -51,21 +54,30 @@ async function submitCreate(): Promise<void> {
 async function removeGroup(item: GroupConversation): Promise<void> {
   if (busyId.value) return
   const dissolved = item.status === 'dissolved'
-  const message = dissolved
-    ? '从列表隐藏这个已解散的群？群不会再有新消息，隐藏后不再出现在列表（历史仍可经链接访问）。'
-    : '从列表隐藏这个群？有新消息时会自动重新出现。'
-  if (!window.confirm(message)) return
-  busyId.value = item.id
-  actionError.value = ''
-  try {
-    await hideGroup(item.id)
-    items.value = items.value.filter((entry) => entry.id !== item.id)
-    await refreshGroupUnreadCount()
-  } catch (err) {
-    actionError.value = errorMessage(err)
-  } finally {
-    busyId.value = ''
-  }
+  const removed = await confirm({
+    title: dissolved ? '隐藏这个已解散的群？' : '隐藏这个群聊？',
+    description: dissolved
+      ? '群不会再有新消息，隐藏后不再出现在列表；历史仍可经链接访问。'
+      : '隐藏后从列表移除，有新消息时会自动重新出现。',
+    confirmText: '隐藏群聊',
+    danger: dissolved,
+    icon: 'trash',
+    action: async () => {
+      busyId.value = item.id
+      try {
+        await hideGroup(item.id)
+      } catch (err) {
+        toast.error(errorMessage(err))
+        throw err
+      } finally {
+        busyId.value = ''
+      }
+    },
+  })
+  if (!removed) return
+  items.value = items.value.filter((entry) => entry.id !== item.id)
+  await refreshGroupUnreadCount()
+  toast.success(dissolved ? '已隐藏该群聊' : '群聊已隐藏')
 }
 </script>
 
@@ -97,7 +109,6 @@ async function removeGroup(item: GroupConversation): Promise<void> {
             aria-label="初始成员"
             :disabled="creating"
           />
-          <AlertNote v-if="createError" kind="error">{{ createError }}</AlertNote>
           <div class="flex justify-end">
             <button
               :class="[ui.button, ui.buttonPrimary, ui.buttonSmall]"
@@ -110,8 +121,6 @@ async function removeGroup(item: GroupConversation): Promise<void> {
           </div>
         </form>
       </section>
-
-      <AlertNote v-if="actionError" kind="error">{{ actionError }}</AlertNote>
 
       <p v-if="loading" :class="[ui.card, ui.loadingRow]">
         <span :class="[ui.spinner]" aria-hidden="true"></span> 加载中…

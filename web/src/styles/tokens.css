@@ -9,7 +9,7 @@
   --surface-subtle: #f7f8f7;
   --soft: #f1f3f1;
   --soft-hover: #e7eae7;
-  --glass: rgba(255, 255, 255, 0.94);
+  --glass: rgba(255, 255, 255, 0.88);
   --ink: #1b201e;
   --ink-2: #59635d;
   --ink-3: #8d968f;
@@ -21,19 +21,62 @@
   --btn-bg: #1f2328;
   --btn-fg: #ffffff;
   --btn-hover: #32383f;
+  --danger-bg: #c9333f;
+  --danger-bg-hover: #b02a35;
+  --danger-fg: #ffffff;
   --violet: #6c5ce0;
   --violet-soft: #f0eefb;
   --red: #d64550;
   --red-soft: #fbecee;
   --green: #1f8a5c;
+  --green-soft: #e6f4ec;
+  --warning: #a8650a;
+  --warning-soft: #fdf3e0;
   --avatar-bg: #e2e8e3;
   --avatar-fg: #37503f;
-  /* 覆盖层与媒体：灯箱遮罩、视频底色、覆盖层上的文字/图标与浮层阴影 */
+
+  /* 覆盖层与媒体：灯箱遮罩、视频底色、覆盖层上的文字/图标 */
   --overlay: rgba(0, 0, 0, 0.82);
   --on-media: #ffffff;
   --on-media-soft: rgba(255, 255, 255, 0.16);
   --media-bg: #000000;
-  --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.12);
+
+  /* 层次：四级阴影、焦点环与对话框遮罩（docs/DESIGN_SYSTEM.md §3.5） */
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 1px rgb(16 24 40 / 0.03);
+  --shadow-raised: 0 6px 16px -4px rgb(16 24 40 / 0.1), 0 2px 6px -2px rgb(16 24 40 / 0.06);
+  --shadow-pop: 0 14px 34px -8px rgb(16 24 40 / 0.2), 0 4px 10px -4px rgb(16 24 40 / 0.08);
+  --shadow-modal: 0 28px 70px -16px rgb(16 24 40 / 0.32), 0 10px 24px -10px rgb(16 24 40 / 0.14);
+  --ring: 0 0 0 3px var(--primary-soft);
+  --ring-danger: 0 0 0 3px var(--red-soft);
+  --scrim: rgba(15, 20, 18, 0.46);
+  --shadow-column: -10px 0 12px -10px rgb(16 24 40 / 0.16);
+  --sk-shine: rgb(255 255 255 / 0.65);
+  /* 圆角、间距、动效与层级：与主题无关，只在 :root 定义一次 */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 12px;
+  --r-xl: 14px;
+  --r-2xl: 18px;
+  --r-full: 999px;
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-std: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 260ms;
+  --z-sticky: 10;
+  --z-nav: 30;
+  --z-pop: 40;
+  --z-dialog: 50;
+  --z-toast: 60;
+
 }
 
 html[data-theme='dark'] {
@@ -43,7 +86,7 @@ html[data-theme='dark'] {
   --surface-subtle: #1c2128;
   --soft: #21262d;
   --soft-hover: #2a313a;
-  --glass: rgba(21, 27, 35, 0.92);
+  --glass: rgba(21, 27, 35, 0.86);
   --ink: #f0f6fc;
   --ink-2: #9198a1;
   --ink-3: #6e7681;
@@ -55,19 +98,36 @@ html[data-theme='dark'] {
   --btn-bg: #f0f6fc;
   --btn-fg: #0d1117;
   --btn-hover: #ffffff;
+  --danger-bg: #c9333f;
+  --danger-bg-hover: #db4651;
+  --danger-fg: #ffffff;
   --violet: #a78bfa;
   --violet-soft: rgba(139, 110, 240, 0.18);
   --red: #f85149;
   --red-soft: rgba(248, 81, 73, 0.15);
   --green: #3fb950;
+  --green-soft: rgba(63, 185, 80, 0.15);
+  --warning: #d29922;
+  --warning-soft: rgba(210, 153, 34, 0.16);
   --avatar-bg: #2a313a;
   --avatar-fg: #c9d1d9;
-  /* 覆盖层与媒体：深色主题与浅色主题保持同值 */
+
+  /* 覆盖层与媒体：灯箱遮罩、视频底色、覆盖层上的文字/图标 */
   --overlay: rgba(0, 0, 0, 0.82);
   --on-media: #ffffff;
   --on-media-soft: rgba(255, 255, 255, 0.16);
   --media-bg: #000000;
-  --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.12);
+
+  /* 层次：四级阴影、焦点环与对话框遮罩（docs/DESIGN_SYSTEM.md §3.5） */
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), inset 0 1px 0 rgb(255 255 255 / 0.03);
+  --shadow-raised: 0 8px 20px -6px rgb(0 0 0 / 0.55), 0 2px 6px -2px rgb(0 0 0 / 0.4);
+  --shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 0.7), 0 4px 12px -4px rgb(0 0 0 / 0.5);
+  --shadow-modal: 0 32px 80px -16px rgb(0 0 0 / 0.8), 0 12px 28px -10px rgb(0 0 0 / 0.6);
+  --ring: 0 0 0 3px var(--primary-soft);
+  --ring-danger: 0 0 0 3px var(--red-soft);
+  --scrim: rgba(1, 4, 9, 0.62);
+  --shadow-column: -10px 0 12px -10px rgb(0 0 0 / 0.5);
+  --sk-shine: rgb(255 255 255 / 0.07);
 }
 
 /* 扩展主题（docs/DESIGN_SYSTEM.md §3.4/§8）：每套必须定义全部令牌并同步 color-scheme；
@@ -81,7 +141,7 @@ html[data-theme='eva-01'] {
   --surface-subtle: #201a2c;
   --soft: #251e33;
   --soft-hover: #2f2643;
-  --glass: rgba(26, 21, 36, 0.92);
+  --glass: rgba(26, 21, 36, 0.86);
   --ink: #efeaf8;
   --ink-2: #a89bc4;
   --ink-3: #7c6f99;
@@ -93,18 +153,36 @@ html[data-theme='eva-01'] {
   --btn-bg: #efeaf8;
   --btn-fg: #131019;
   --btn-hover: #ffffff;
+  --danger-bg: #c9333f;
+  --danger-bg-hover: #db4651;
+  --danger-fg: #ffffff;
   --violet: #b79bf5;
   --violet-soft: rgba(139, 99, 232, 0.18);
   --red: #f85149;
   --red-soft: rgba(248, 81, 73, 0.15);
   --green: #9fe32e;
+  --green-soft: rgba(159, 227, 46, 0.14);
+  --warning: #e3b341;
+  --warning-soft: rgba(227, 179, 65, 0.15);
   --avatar-bg: #2f2643;
   --avatar-fg: #d6cbee;
+
+  /* 覆盖层与媒体：灯箱遮罩、视频底色、覆盖层上的文字/图标 */
   --overlay: rgba(0, 0, 0, 0.82);
   --on-media: #ffffff;
   --on-media-soft: rgba(255, 255, 255, 0.16);
   --media-bg: #000000;
-  --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.12);
+
+  /* 层次：四级阴影、焦点环与对话框遮罩（docs/DESIGN_SYSTEM.md §3.5） */
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), inset 0 1px 0 rgb(255 255 255 / 0.03);
+  --shadow-raised: 0 8px 20px -6px rgb(0 0 0 / 0.55), 0 2px 6px -2px rgb(0 0 0 / 0.4);
+  --shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 0.7), 0 4px 12px -4px rgb(0 0 0 / 0.5);
+  --shadow-modal: 0 32px 80px -16px rgb(0 0 0 / 0.8), 0 12px 28px -10px rgb(0 0 0 / 0.6);
+  --ring: 0 0 0 3px var(--primary-soft);
+  --ring-danger: 0 0 0 3px var(--red-soft);
+  --scrim: rgba(8, 5, 14, 0.62);
+  --shadow-column: -10px 0 12px -10px rgb(0 0 0 / 0.5);
+  --sk-shine: rgb(255 255 255 / 0.07);
 }
 
 /* EVA 凌波丽：冰蓝白冷调浅色 + 平静蓝主色 + 瞳色红/青绿点缀 */
@@ -115,7 +193,7 @@ html[data-theme='eva-rei'] {
   --surface-subtle: #f4f8fa;
   --soft: #e9f0f4;
   --soft-hover: #dbe6ec;
-  --glass: rgba(255, 255, 255, 0.94);
+  --glass: rgba(255, 255, 255, 0.88);
   --ink: #1d2a33;
   --ink-2: #5c6d78;
   --ink-3: #8b9aa4;
@@ -127,18 +205,36 @@ html[data-theme='eva-rei'] {
   --btn-bg: #24343e;
   --btn-fg: #ffffff;
   --btn-hover: #354853;
+  --danger-bg: #b93a52;
+  --danger-bg-hover: #a53148;
+  --danger-fg: #ffffff;
   --violet: #6f87c9;
   --violet-soft: #e9edf8;
   --red: #c9455e;
   --red-soft: #faecef;
   --green: #2f7f70;
+  --green-soft: #e2f0ed;
+  --warning: #a8731f;
+  --warning-soft: #f8f0df;
   --avatar-bg: #dfe7ec;
   --avatar-fg: #3c5361;
+
+  /* 覆盖层与媒体：灯箱遮罩、视频底色、覆盖层上的文字/图标 */
   --overlay: rgba(0, 0, 0, 0.82);
   --on-media: #ffffff;
   --on-media-soft: rgba(255, 255, 255, 0.16);
   --media-bg: #000000;
-  --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.12);
+
+  /* 层次：四级阴影、焦点环与对话框遮罩（docs/DESIGN_SYSTEM.md §3.5） */
+  --shadow-card: 0 1px 2px rgb(24 44 60 / 0.06), 0 1px 1px rgb(24 44 60 / 0.03);
+  --shadow-raised: 0 6px 16px -4px rgb(24 44 60 / 0.1), 0 2px 6px -2px rgb(24 44 60 / 0.06);
+  --shadow-pop: 0 14px 34px -8px rgb(24 44 60 / 0.2), 0 4px 10px -4px rgb(24 44 60 / 0.08);
+  --shadow-modal: 0 28px 70px -16px rgb(24 44 60 / 0.32), 0 10px 24px -10px rgb(24 44 60 / 0.14);
+  --ring: 0 0 0 3px var(--primary-soft);
+  --ring-danger: 0 0 0 3px var(--red-soft);
+  --scrim: rgba(18, 30, 40, 0.46);
+  --shadow-column: -10px 0 12px -10px rgb(24 44 60 / 0.16);
+  --sk-shine: rgb(255 255 255 / 0.65);
 }
 
 /* EVA 明日香：奶油暖调浅色 + 插装服红主色 + 发色橙（AI 徽章）与橄榄绿点缀 */
@@ -149,7 +245,7 @@ html[data-theme='eva-asuka'] {
   --surface-subtle: #fdf6f0;
   --soft: #f6ece1;
   --soft-hover: #eeddcb;
-  --glass: rgba(255, 255, 255, 0.94);
+  --glass: rgba(255, 255, 255, 0.88);
   --ink: #2b1d15;
   --ink-2: #6f5a4b;
   --ink-3: #9d8571;
@@ -161,16 +257,34 @@ html[data-theme='eva-asuka'] {
   --btn-bg: #2b211a;
   --btn-fg: #ffffff;
   --btn-hover: #40332a;
+  --danger-bg: #b3234b;
+  --danger-bg-hover: #9c1d41;
+  --danger-fg: #ffffff;
   --violet: #dd7a33;
   --violet-soft: #fdf0e4;
   --red: #b3234b;
   --red-soft: #f9e8ee;
   --green: #5f8a2e;
+  --green-soft: #eef3e2;
+  --warning: #a8650a;
+  --warning-soft: #fbf0dc;
   --avatar-bg: #f0e0cf;
   --avatar-fg: #6d4a30;
+
+  /* 覆盖层与媒体：灯箱遮罩、视频底色、覆盖层上的文字/图标 */
   --overlay: rgba(0, 0, 0, 0.82);
   --on-media: #ffffff;
   --on-media-soft: rgba(255, 255, 255, 0.16);
   --media-bg: #000000;
-  --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.12);
+
+  /* 层次：四级阴影、焦点环与对话框遮罩（docs/DESIGN_SYSTEM.md §3.5） */
+  --shadow-card: 0 1px 2px rgb(64 36 20 / 0.06), 0 1px 1px rgb(64 36 20 / 0.03);
+  --shadow-raised: 0 6px 16px -4px rgb(64 36 20 / 0.1), 0 2px 6px -2px rgb(64 36 20 / 0.06);
+  --shadow-pop: 0 14px 34px -8px rgb(64 36 20 / 0.2), 0 4px 10px -4px rgb(64 36 20 / 0.08);
+  --shadow-modal: 0 28px 70px -16px rgb(64 36 20 / 0.32), 0 10px 24px -10px rgb(64 36 20 / 0.14);
+  --ring: 0 0 0 3px var(--primary-soft);
+  --ring-danger: 0 0 0 3px var(--red-soft);
+  --scrim: rgba(40, 26, 16, 0.46);
+  --shadow-column: -10px 0 12px -10px rgb(64 36 20 / 0.16);
+  --sk-shine: rgb(255 255 255 / 0.65);
 }

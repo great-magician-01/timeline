@@ -1,11 +1,13 @@
 <script setup lang="ts">
 // A-17 审计日志：管理处置、AI 动作、记忆管理与关键权限操作
-import { computed, reactive } from 'vue'
+import { computed, onBeforeUnmount, watch } from 'vue'
 import { listAuditLogs } from '../../api/adminContent'
 import type { AuditLog } from '../../api/adminContent'
-import AlertNote from '../../components/AlertNote.vue'
 import AppIcon from '../../components/AppIcon.vue'
+import DataTable from '../../components/DataTable.vue'
+import type { TableColumn } from '../../components/DataTable.vue'
 import { useCursorList } from '../../composables/useCursorList'
+import { useListQuery } from '../../composables/useListQuery'
 import { formatDateTime } from '../../utils/datetime'
 import { ui } from '../../styles/ui'
 
@@ -52,7 +54,16 @@ const ACTION_OPTIONS: ActionOption[] = [
   { value: 'settings_registration_update', label: '更新注册开关' },
 ]
 
-const filters = reactive({ action_type: '', admin: '' })
+const COLUMNS: TableColumn[] = [
+  { key: 'time', label: '时间' },
+  { key: 'admin', label: '管理员' },
+  { key: 'action', label: '动作类型' },
+  { key: 'target', label: '目标' },
+  { key: 'detail', label: '详情' },
+]
+
+// 筛选条件同步到地址栏（?action_type=&admin=），刷新与回退都能保留
+const { filters, apply, reset, hasActive } = useListQuery({ action_type: '', admin: '' })
 
 const {
   items,
@@ -73,18 +84,24 @@ const {
 
 const initialLoading = computed(() => !loaded.value && !listError.value)
 
+// 输入即筛：180ms 防抖；v-model 在输入法组合期间不会更新，无需额外处理
+let filterTimer: ReturnType<typeof setTimeout> | null = null
+watch(filters, () => {
+  if (filterTimer !== null) clearTimeout(filterTimer)
+  filterTimer = setTimeout(() => {
+    filterTimer = null
+    apply()
+    items.value = []
+    void reload()
+  }, 180)
+})
+
+onBeforeUnmount(() => {
+  if (filterTimer !== null) clearTimeout(filterTimer)
+})
+
 function actionLabel(value: string): string {
   return ACTION_OPTIONS.find((item) => item.value === value)?.label ?? value
-}
-
-function onFilter(): void {
-  void reload()
-}
-
-function resetFilters(): void {
-  filters.action_type = ''
-  filters.admin = ''
-  void reload()
 }
 
 function detailJson(detail: Record<string, unknown>): string {
@@ -101,105 +118,79 @@ function detailJson(detail: Record<string, unknown>): string {
     <section :class="[ui.card, ui.cardPad]">
       <h2 :class="ui.pageTitle">审计日志</h2>
       <p :class="ui.pageDesc">管理处置、AI 配置变更与全局开关都会记录在这里，用于追溯操作来源。</p>
+    </section>
 
-      <form class="mt-[14px] grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-x-3 gap-y-[10px]" @submit.prevent="onFilter">
-        <label class="flex flex-col gap-1 text-[12.5px]">
-          <span :class="ui.muted">动作类型</span>
-          <select v-model="filters.action_type" :class="ui.input" name="action_type" aria-label="动作类型筛选">
-            <option value="">全部动作</option>
-            <option v-for="option in ACTION_OPTIONS" :key="option.value" :value="option.value">
-              {{ option.label }}（{{ option.value }}）
-            </option>
-          </select>
-        </label>
-
-        <label class="flex flex-col gap-1 text-[12.5px]">
-          <span :class="ui.muted">管理员用户名</span>
+    <DataTable
+      :columns="COLUMNS"
+      :items="items"
+      :loading="loading || initialLoading"
+      :loading-more="loadingMore"
+      :error="listError"
+      :has-more="hasMore"
+      @load-more="loadMore"
+      @retry="reload"
+    >
+      <template #filters>
+        <select v-model="filters.action_type" :class="[ui.input, ui.filterSelect]" aria-label="动作类型筛选">
+          <option value="">全部动作</option>
+          <option v-for="option in ACTION_OPTIONS" :key="option.value" :value="option.value">
+            {{ option.label }}（{{ option.value }}）
+          </option>
+        </select>
+        <div class="relative min-w-[160px] flex-[1_1_240px]">
+          <AppIcon
+            name="search"
+            :size="16"
+            class="pointer-events-none absolute top-1/2 left-[11px] -translate-y-1/2 text-ink-3"
+          />
           <input
             v-model="filters.admin"
-            :class="ui.input"
+            :class="[ui.input, ui.filterInput, 'pl-9!']"
             type="search"
             name="admin"
-            placeholder="例如 admin"
+            placeholder="按管理员用户名筛选"
             aria-label="按管理员用户名筛选"
           />
-        </label>
-
-        <div class="flex items-end gap-2">
-          <button :class="[ui.button, ui.buttonPrimary, ui.buttonSmall]" type="submit" :disabled="loading">
-            <span v-if="loading" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
-            {{ loading ? '查询中…' : '查询' }}
-          </button>
-          <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]" type="button" @click="resetFilters">重置</button>
         </div>
-      </form>
-    </section>
+        <button
+          v-if="hasActive()"
+          :class="[ui.button, ui.buttonGhost, ui.buttonSmall]"
+          type="button"
+          @click="reset"
+        >
+          重置
+        </button>
+        <span :class="ui.filterCount">{{ items.length }} 条</span>
+      </template>
 
-    <p v-if="initialLoading" :class="[ui.card, ui.cardPad, ui.loadingRow]"><span :class="ui.spinner" aria-hidden="true"></span> 加载中…</p>
+      <template #cell="{ item, column }">
+        <span
+          v-if="column.key === 'time'"
+          :class="[ui.mono, 'whitespace-nowrap text-[12.5px] text-ink-2']"
+        >
+          {{ formatDateTime(item.created_at) }}
+        </span>
+        <span v-else-if="column.key === 'admin'" class="whitespace-nowrap">
+          <span class="font-bold">{{ item.admin.nickname || item.admin.username }}</span>
+          <span :class="[ui.mono, 'mt-[2px] block text-[11.5px] text-ink-3']">@{{ item.admin.username }}</span>
+        </span>
+        <span v-else-if="column.key === 'action'" class="whitespace-nowrap">
+          {{ actionLabel(item.action_type) }}
+          <span :class="[ui.mono, 'mt-[2px] block text-[11.5px] text-ink-3']">{{ item.action_type }}</span>
+        </span>
+        <span v-else-if="column.key === 'target'" :class="[ui.mono, 'block max-w-[220px] [word-break:break-all]']">
+          <template v-if="item.target_type">
+            {{ item.target_type }}<template v-if="item.target_id"> · {{ item.target_id }}</template>
+          </template>
+          <template v-else>—</template>
+        </span>
+        <pre
+          v-else-if="column.key === 'detail'"
+          :class="[ui.mono, 'm-0 max-h-[260px] w-full max-w-full overflow-auto rounded-[10px] border border-solid border-border bg-surface-subtle px-3 py-[10px] text-left text-[12px] leading-[1.6] whitespace-pre-wrap [word-break:break-word]']"
+        >{{ detailJson(item.detail) }}</pre>
+      </template>
 
-    <template v-else-if="listError && items.length === 0">
-      <AlertNote kind="error">{{ listError }}</AlertNote>
-      <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'self-start']" type="button" @click="reload">重试</button>
-    </template>
-
-    <section v-else-if="items.length === 0" :class="[ui.card, ui.cardPad]">
-      <div :class="ui.empty">
-        <AppIcon name="scroll" :size="26" :class="ui.emptyIcon" />
-        <strong :class="ui.emptyStrong">没有匹配的审计记录</strong>
-        <p :class="ui.emptyText">调整动作类型或管理员筛选条件。</p>
-      </div>
-    </section>
-
-    <template v-else>
-      <section :class="[ui.card, 'overflow-hidden']">
-        <div class="overflow-x-auto">
-          <table class="w-full border-collapse text-[13px] [&_th]:whitespace-nowrap [&_th]:border-b [&_th]:border-solid [&_th]:border-border [&_th]:px-3 [&_th]:py-[10px] [&_th]:text-left [&_th]:text-[12.5px] [&_th]:font-semibold [&_th]:text-ink-3 [&_td]:border-b [&_td]:border-solid [&_td]:border-border [&_td]:px-3 [&_td]:py-[10px] [&_td]:align-top [&_tbody_tr:last-child_td]:border-b-0">
-            <thead>
-              <tr>
-                <th>时间</th>
-                <th>管理员</th>
-                <th>动作类型</th>
-                <th>目标</th>
-                <th>详情</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="log in items" :key="log.id">
-                <td class="whitespace-nowrap text-[12.5px] text-ink-2">{{ formatDateTime(log.created_at) }}</td>
-                <td class="whitespace-nowrap">
-                  <span class="font-bold">{{ log.admin.nickname || log.admin.username }}</span>
-                  <span :class="[ui.mono, 'mt-[2px] block text-[11.5px] text-ink-3']">@{{ log.admin.username }}</span>
-                </td>
-                <td class="whitespace-nowrap">
-                  {{ actionLabel(log.action_type) }}
-                  <span :class="[ui.mono, 'mt-[2px] block text-[11.5px] text-ink-3']">{{ log.action_type }}</span>
-                </td>
-                <td :class="[ui.mono, 'max-w-[200px] [word-break:break-all]']">
-                  <template v-if="log.target_type">
-                    {{ log.target_type }}<template v-if="log.target_id"> · {{ log.target_id }}</template>
-                  </template>
-                  <template v-else>—</template>
-                </td>
-                <td class="min-w-[260px]">
-                  <pre :class="[ui.mono, 'm-0 max-h-[220px] overflow-auto rounded-[10px] border border-solid border-border bg-surface-subtle px-3 py-[10px] text-[12px] leading-[1.6] whitespace-pre-wrap [word-break:break-word]']">{{ detailJson(log.detail) }}</pre>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="flex justify-center px-4 py-[14px]">
-          <button v-if="hasMore && !loadingMore" :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]" type="button" @click="loadMore">
-            加载更多
-          </button>
-          <p v-else-if="loadingMore" :class="[ui.loadingRow, 'p-0!']">
-            <span :class="ui.spinner" aria-hidden="true"></span> 正在加载…
-          </p>
-          <p v-else :class="[ui.muted, 'm-0']">已加载全部 {{ items.length }} 条记录</p>
-        </div>
-      </section>
-
-      <AlertNote v-if="listError" kind="error">{{ listError }}</AlertNote>
-    </template>
+      <template #empty>没有匹配的审计记录；调整动作类型或管理员筛选条件后重试。</template>
+    </DataTable>
   </div>
 </template>

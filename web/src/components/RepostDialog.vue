@@ -113,7 +113,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="fixed inset-0 z-[60] flex items-center justify-center bg-overlay p-6"
+    :class="ui.dialogScrim"
     role="dialog"
     aria-modal="true"
     aria-labelledby="repost-dialog-title"

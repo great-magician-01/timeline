@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { changePassword } from '../../api/auth'
 import { errorMessage, fieldErrors } from '../../api/client'
@@ -7,7 +7,10 @@ import { getDMSettings, getFollowSettings, updateDMSettings, updateFollowSetting
 import type { DMPolicy } from '../../api/types'
 import AlertNote from '../../components/AlertNote.vue'
 import AppIcon from '../../components/AppIcon.vue'
+import FormActions from '../../components/FormActions.vue'
 import FormField from '../../components/FormField.vue'
+import { useDirtyTracker, useUnsavedGuard } from '../../composables/useDirtyForm'
+import { useToast } from '../../composables/useToast'
 import { authState, logout } from '../../stores/auth'
 import { ui } from '../../styles/ui'
 import { formatDate } from '../../utils/datetime'
@@ -15,6 +18,7 @@ import { formatDate } from '../../utils/datetime'
 const router = useRouter()
 const user = computed(() => authState.user)
 const suspended = computed(() => authState.user?.status === 'suspended')
+const toast = useToast()
 
 const roleLabel = computed(() => {
   const user = authState.user
@@ -26,7 +30,6 @@ const roleLabel = computed(() => {
 // ---------- 关注审批开关 ----------
 const followLoading = ref(true)
 const followError = ref('')
-const followSaved = ref(false)
 const followSaving = ref(false)
 const requireApproval = ref(false)
 
@@ -47,16 +50,17 @@ async function onApprovalChange(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const next = input.checked
   followError.value = ''
-  followSaved.value = false
   followSaving.value = true
   try {
     const data = await updateFollowSettings(next)
     requireApproval.value = data.require_follow_approval
     input.checked = requireApproval.value
-    followSaved.value = true
+    toast.success('关注审批设置已更新。')
   } catch (error) {
     input.checked = requireApproval.value
-    followError.value = errorMessage(error)
+    const message = errorMessage(error)
+    followError.value = message
+    toast.error(message)
   } finally {
     followSaving.value = false
   }
@@ -65,7 +69,6 @@ async function onApprovalChange(event: Event): Promise<void> {
 // ---------- 私信接收策略 ----------
 const dmLoading = ref(true)
 const dmError = ref('')
-const dmSaved = ref(false)
 const dmSaving = ref(false)
 const dmPolicy = ref<DMPolicy>('all')
 
@@ -93,20 +96,21 @@ async function onDMChange(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const next = input.value as DMPolicy
   dmError.value = ''
-  dmSaved.value = false
   dmSaving.value = true
   try {
     const data = await updateDMSettings(next)
     dmPolicy.value = data.dm_policy
-    dmSaved.value = true
+    toast.success('私信接收设置已更新。')
   } catch (error) {
     // 回滚到保存前的策略：取消本次选中并恢复原选项，避免出现无选中项。
     input.checked = false
     const previous = document.querySelector<HTMLInputElement>(
-      `input[name="dm_policy"][value="${dmPolicy.value}"]`,
+      'input[name="dm_policy"][value="' + dmPolicy.value + '"]',
     )
     if (previous) previous.checked = true
-    dmError.value = errorMessage(error)
+    const message = errorMessage(error)
+    dmError.value = message
+    toast.error(message)
   } finally {
     dmSaving.value = false
   }
@@ -115,9 +119,14 @@ async function onDMChange(event: Event): Promise<void> {
 // ---------- 修改密码 ----------
 const passwordForm = reactive({ old_password: '', new_password: '' })
 const passwordSaving = ref(false)
-const passwordSaved = ref(false)
 const passwordError = ref('')
 const passwordErrors = ref<Record<string, string>>({})
+// 脏状态：密码字段变化即标记未保存；离开页面前确认
+const { dirty: passwordDirty, markSaved: markPasswordSaved } = useDirtyTracker([
+  () => passwordForm.old_password,
+  () => passwordForm.new_password,
+])
+useUnsavedGuard(() => passwordDirty.value)
 
 function validatePassword(): Record<string, string> {
   const result: Record<string, string> = {}
@@ -132,8 +141,16 @@ function validatePassword(): Record<string, string> {
   return result
 }
 
+async function resetPasswordForm(): Promise<void> {
+  passwordForm.old_password = ''
+  passwordForm.new_password = ''
+  passwordErrors.value = {}
+  passwordError.value = ''
+  await nextTick()
+  markPasswordSaved()
+}
+
 async function onChangePassword(): Promise<void> {
-  passwordSaved.value = false
   passwordError.value = ''
   passwordErrors.value = validatePassword()
   if (Object.keys(passwordErrors.value).length > 0) return
@@ -143,13 +160,18 @@ async function onChangePassword(): Promise<void> {
     await changePassword(passwordForm.old_password, passwordForm.new_password)
     passwordForm.old_password = ''
     passwordForm.new_password = ''
-    passwordSaved.value = true
+    await nextTick()
+    markPasswordSaved()
+    toast.success('密码已更新，其他会话已失效。')
   } catch (error) {
     const fields = fieldErrors(error)
     if (Object.keys(fields).length > 0) {
       passwordErrors.value = fields
+      toast.error('保存失败，请检查表单中的错误')
     } else {
-      passwordError.value = errorMessage(error)
+      const message = errorMessage(error)
+      passwordError.value = message
+      toast.error(message)
     }
   } finally {
     passwordSaving.value = false
@@ -163,6 +185,7 @@ async function onLogout(): Promise<void> {
   loggingOut.value = true
   try {
     await logout()
+    markPasswordSaved()
     await router.replace({ name: 'home' })
   } finally {
     loggingOut.value = false
@@ -203,24 +226,31 @@ onMounted(() => {
     <h2 :class="[ui.pageTitle]">修改密码</h2>
     <p :class="[ui.pageDesc]">修改成功后，其他已登录会话会立即失效，当前会话保留。</p>
 
-    <AlertNote v-if="passwordSaved" kind="success">密码已更新，其他会话已失效。</AlertNote>
     <AlertNote v-if="passwordError" kind="error">{{ passwordError }}</AlertNote>
 
     <form :class="[ui.form]" novalidate @submit.prevent="onChangePassword">
-      <FormField label="当前密码" input-id="account-old-password" :error="passwordErrors.old_password">
+      <FormField
+        v-slot="{ describedBy, invalid }"
+        label="当前密码"
+        input-id="account-old-password"
+        :error="passwordErrors.old_password"
+      >
         <input
           id="account-old-password"
           v-model="passwordForm.old_password"
-          :class="[ui.input]"
+          :class="[ui.input, invalid && ui.inputError]"
           type="password"
           name="old_password"
           autocomplete="current-password"
           placeholder="当前密码"
+          :aria-describedby="describedBy"
+          :aria-invalid="invalid"
           :disabled="passwordSaving || suspended"
         />
       </FormField>
 
       <FormField
+        v-slot="{ describedBy, invalid }"
         label="新密码"
         input-id="account-new-password"
         :error="passwordErrors.new_password"
@@ -229,19 +259,27 @@ onMounted(() => {
         <input
           id="account-new-password"
           v-model="passwordForm.new_password"
-          :class="[ui.input]"
+          :class="[ui.input, invalid && ui.inputError]"
           type="password"
           name="new_password"
           autocomplete="new-password"
           placeholder="新密码"
+          :aria-describedby="describedBy"
+          :aria-invalid="invalid"
           :disabled="passwordSaving || suspended"
         />
       </FormField>
 
-      <button :class="[ui.button, ui.buttonPrimary]" type="submit" :disabled="passwordSaving || suspended">
-        <span v-if="passwordSaving" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
-        {{ passwordSaving ? '提交中…' : '更新密码' }}
-      </button>
+      <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true"></button>
+
+      <FormActions
+        :dirty="passwordDirty"
+        :saving="passwordSaving"
+        :disabled="suspended"
+        save-text="更新密码"
+        @save="onChangePassword"
+        @reset="resetPasswordForm"
+      />
     </form>
   </section>
 
@@ -263,7 +301,6 @@ onMounted(() => {
         <span>需要我批准新的关注请求</span>
       </label>
 
-      <AlertNote v-if="followSaved" kind="success" class="mt-3!">关注审批设置已更新。</AlertNote>
       <AlertNote v-if="followError" kind="error" class="mt-3!">{{ followError }}</AlertNote>
     </template>
   </section>
@@ -297,7 +334,6 @@ onMounted(() => {
         </label>
       </div>
 
-      <AlertNote v-if="dmSaved" kind="success" class="mt-3!">私信接收设置已更新。</AlertNote>
       <AlertNote v-if="dmError" kind="error" class="mt-3!">{{ dmError }}</AlertNote>
     </template>
   </section>

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Timeline 前端优化设计稿 v2</title>
+    <meta name="description" content="Timeline 前端优化设计稿：全站页面、轻量升级层次感、可交互原型（提案，未合入实现）" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="pages.css" />
+  </head>
+  <body>
+    <header class="pt-bar" id="pt-bar" aria-label="设计稿控制条"></header>
+    <div class="stage" id="stage" data-viewport="desktop">
+      <div class="app" id="app"></div>
+      <div class="ov" id="ov-menus"></div>
+      <div class="ov" id="ov-dialogs"></div>
+      <div class="ov" id="ov-toasts"></div>
+    </div>
+    <noscript>设计稿原型需要启用 JavaScript。</noscript>
+    <script src="icons.js"></script>
+    <script src="data.js"></script>
+    <script src="ui.js"></script>
+    <script src="pages-user.js"></script>
+    <script src="pages-admin.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

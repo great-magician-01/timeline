@@ -32,6 +32,32 @@
   --color-on-media: var(--on-media);
   --color-on-media-soft: var(--on-media-soft);
   --color-media-bg: var(--media-bg);
+  --color-green-soft: var(--green-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-bg-hover: var(--danger-bg-hover);
+  --color-danger-fg: var(--danger-fg);
+  --color-scrim: var(--scrim);
+
+  /* 层次、圆角与动效：值仍来自 tokens.css，组件只用 shadow-card / rounded-md / ease-out 这类工具类 */
+  --shadow-card: var(--shadow-card);
+  --shadow-raised: var(--shadow-raised);
+  --shadow-pop: var(--shadow-pop);
+  --shadow-modal: var(--shadow-modal);
+  --shadow-ring: var(--ring);
+  --shadow-ring-danger: var(--ring-danger);
+  --shadow-column: var(--shadow-column);
+
+  --radius-xs: var(--r-xs);
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-xl: var(--r-xl);
+  --radius-2xl: var(--r-2xl);
+
+  --ease-out: var(--ease-out);
+  --ease-std: var(--ease-std);
 
   --font-sans:
     -apple-system, 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', 'Noto Sans SC',
@@ -44,11 +70,39 @@
       transform: rotate(360deg);
     }
   }
+  --animate-tl-shimmer: tl-shimmer 1.4s var(--ease-std) infinite;
+  --animate-tl-toast-in: tl-toast-in var(--dur-base) var(--ease-out);
+  --animate-tl-pop: tl-pop 0.34s var(--ease-out);
+
+  @keyframes tl-shimmer {
+    to {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes tl-toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+  }
+  @keyframes tl-pop {
+    0% {
+      transform: scale(1);
+    }
+    40% {
+      transform: scale(1.4);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
 }
 
 /* 原实现全部使用 max-width: 880px，880px 本身仍属于移动布局。 */
 @custom-variant shell-down (@media (max-width: 880px));
 @custom-variant hover-not-disabled (&:hover:not(:disabled));
+/* 与 shell-down 互补：881px 及以上视为桌面，用于 Toast、对话框等需要双向布局的原语 */
+@custom-variant shell-up (@media (min-width: 881px));
 
 /* 不启用 Preflight，避免默认 reset 改变既有排版；仅迁移项目原有的全局行为。 */
 @layer base {
@@ -77,8 +131,92 @@
     @apply rounded-[6px] outline-2 outline-offset-2 outline-solid outline-primary;
   }
 
+  /* Vue <Transition> 的进场与退场：时长与曲线取 3.5 的令牌 */
+  .tl-toast-enter-active {
+    animation: tl-toast-in var(--dur-base) var(--ease-out);
+  }
+  .tl-toast-leave-active {
+    animation: tl-toast-out var(--dur-fast) var(--ease-std) forwards;
+  }
+  .tl-scrim-enter-active {
+    animation: tl-fade-in var(--dur-fast) var(--ease-std);
+  }
+  .tl-scrim-leave-active {
+    animation: tl-fade-out var(--dur-fast) var(--ease-std) forwards;
+  }
+  .tl-dialog-enter-active {
+    animation: tl-dialog-in var(--dur-base) var(--ease-out);
+  }
+  .tl-dialog-leave-active {
+    animation: tl-dialog-out var(--dur-fast) var(--ease-std) forwards;
+  }
+  /* 页面切换：淡入并上移 4px；reduced-motion 下由下面的全局规则关闭 */
+  .tl-page-enter-active,
+  .tl-page-leave-active {
+    transition:
+      opacity var(--dur-base) var(--ease-std),
+      transform var(--dur-base) var(--ease-out);
+  }
+  .tl-page-enter-from,
+  .tl-page-leave-to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  /* 主题切换：短暂开启颜色过渡，避免整屏硬切（docs/DESIGN_SYSTEM.md §8.7） */
+  .tl-theme-switch,
+  .tl-theme-switch body,
+  .tl-theme-switch body * {
+    transition:
+      background-color var(--dur-base) var(--ease-std),
+      border-color var(--dur-base) var(--ease-std),
+      color var(--dur-base) var(--ease-std) !important;
+  }
+  @keyframes tl-toast-out {
+    to {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  @keyframes tl-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes tl-fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes tl-dialog-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.97);
+    }
+  }
+  @keyframes tl-dialog-out {
+    to {
+      opacity: 0;
+      transform: translateY(4px) scale(0.98);
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     * {
+      transition: none !important;
+    }
+    .tl-toast-enter-active,
+    .tl-toast-leave-active,
+    .tl-scrim-enter-active,
+    .tl-scrim-leave-active,
+    .tl-dialog-enter-active,
+    .tl-dialog-leave-active {
+      animation: none !important;
+    }
+    .tl-page-enter-active,
+    .tl-page-leave-active,
+    .tl-theme-switch,
+    .tl-theme-switch body,
+    .tl-theme-switch body * {
       transition: none !important;
     }
   }

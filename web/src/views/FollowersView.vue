@@ -10,7 +10,9 @@ import AlertNote from '../components/AlertNote.vue'
 import AppIcon from '../components/AppIcon.vue'
 import EmptyState from '../components/EmptyState.vue'
 import UserAvatar from '../components/UserAvatar.vue'
+import { useConfirm } from '../composables/useConfirm'
 import { useCursorList } from '../composables/useCursorList'
+import { useToast } from '../composables/useToast'
 import { authState } from '../stores/auth'
 import { ui } from '../styles/ui'
 
@@ -30,22 +32,34 @@ watch(username, () => {
   if (username.value) void reload()
 })
 
+const { confirm } = useConfirm()
+const toast = useToast()
+
 const busyId = ref('')
-const actionError = ref('')
 
 async function remove(user: PublicUser): Promise<void> {
   if (busyId.value) return
-  if (!window.confirm(`确认移除粉丝 @${user.username}？移除后对方会立即失去仅关注者内容的访问权。`)) return
-  busyId.value = user.id
-  actionError.value = ''
-  try {
-    await removeFollower(user.username)
-    items.value = items.value.filter((entry) => entry.id !== user.id)
-  } catch (err) {
-    actionError.value = errorMessage(err)
-  } finally {
-    busyId.value = ''
-  }
+  const removed = await confirm({
+    title: '移除这位粉丝？',
+    description: `移除后 @${user.username} 会立即失去仅关注者内容的访问权。`,
+    confirmText: '移除粉丝',
+    danger: true,
+    icon: 'ban',
+    action: async () => {
+      busyId.value = user.id
+      try {
+        await removeFollower(user.username)
+      } catch (err) {
+        toast.error(errorMessage(err))
+        throw err
+      } finally {
+        busyId.value = ''
+      }
+    },
+  })
+  if (!removed) return
+  items.value = items.value.filter((entry) => entry.id !== user.id)
+  toast.success(`已移除粉丝 @${user.username}`)
 }
 </script>
 
@@ -56,8 +70,6 @@ async function remove(user: PublicUser): Promise<void> {
         <h1 :class="[ui.pageHead, ui.pageTitle]">@{{ username }} 的粉丝</h1>
         <p :class="[ui.pageDesc]">这里只显示已生效的关注关系，待批准的申请不算粉丝。</p>
       </section>
-
-      <AlertNote v-if="actionError" kind="error">{{ actionError }}</AlertNote>
 
       <p v-if="loading" :class="[ui.card, ui.loadingRow]">
         <span :class="[ui.spinner]" aria-hidden="true"></span> 加载中…

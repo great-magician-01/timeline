@@ -1,19 +1,25 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { grantAdmin, getUserDetail, resetUserPassword, revokeAdmin, suspendUser, unsuspendUser } from '../../api/admin'
 import { ApiError, errorMessage, fieldErrors } from '../../api/client'
 import type { AdminUserStats, CurrentUser } from '../../api/types'
 import AlertNote from '../../components/AlertNote.vue'
 import AppIcon from '../../components/AppIcon.vue'
+import FormActions from '../../components/FormActions.vue'
 import FormField from '../../components/FormField.vue'
 import UserAvatar from '../../components/UserAvatar.vue'
+import { useConfirm } from '../../composables/useConfirm'
+import { useDirtyTracker, useUnsavedGuard } from '../../composables/useDirtyForm'
+import { useToast } from '../../composables/useToast'
 import { authState, setCurrentUser } from '../../stores/auth'
 import { formatDateTime } from '../../utils/datetime'
 import { ui } from '../../styles/ui'
 
 const route = useRoute()
 const userId = computed(() => String(route.params.id ?? ''))
+const toast = useToast()
+const { confirm } = useConfirm()
 
 const loading = ref(true)
 const notFound = ref(false)
@@ -111,21 +117,28 @@ function applyResult(updated: CurrentUser): void {
 }
 
 // ---------- 停用 / 启用 ----------
-const suspendConfirming = ref(false)
 const actionSaving = ref(false)
 const actionError = ref('')
 const actionNotice = ref('')
 
 async function onSuspend(): Promise<void> {
-  if (!user.value) return
+  const target = user.value
+  if (!target) return
+  const confirmed = await confirm({
+    title: '停用这个账号？',
+    description: '停用 @' + target.username + ' 后，该用户的全部会话立即失效，且无法执行写操作。',
+    confirmText: '确认停用',
+    danger: true,
+    icon: 'ban',
+  })
+  if (!confirmed) return
   actionSaving.value = true
   actionError.value = ''
   actionNotice.value = ''
   try {
-    const data = await suspendUser(user.value.id)
+    const data = await suspendUser(target.id)
     applyResult(data.user)
     activeSessions.value = 0
-    suspendConfirming.value = false
     actionNotice.value = '账号已停用，该用户的既有会话已全部失效。'
   } catch (error) {
     actionError.value = errorMessage(error)
@@ -152,14 +165,26 @@ async function onUnsuspend(): Promise<void> {
 
 // ---------- 重置密码 ----------
 const passwordForm = reactive({ new_password: '' })
-const resetConfirming = ref(false)
 const passwordSaving = ref(false)
 const passwordError = ref('')
 const passwordErrors = ref<Record<string, string>>({})
-const passwordNotice = ref('')
+// 脏状态：输入临时密码后离开页面前确认
+const { dirty: passwordDirty, markSaved: markPasswordSaved } = useDirtyTracker([
+  () => passwordForm.new_password,
+])
+useUnsavedGuard(() => passwordDirty.value)
 
-function askReset(): void {
-  passwordNotice.value = ''
+async function resetPasswordForm(): Promise<void> {
+  passwordForm.new_password = ''
+  passwordErrors.value = {}
+  passwordError.value = ''
+  await nextTick()
+  markPasswordSaved()
+}
+
+async function askReset(): Promise<void> {
+  const target = user.value
+  if (!target) return
   passwordError.value = ''
   const next: Record<string, string> = {}
   if (!passwordForm.new_password) {
@@ -168,26 +193,39 @@ function askReset(): void {
     next.new_password = '新密码至少需要 8 个字符'
   }
   passwordErrors.value = next
-  if (Object.keys(next).length === 0) resetConfirming.value = true
+  if (Object.keys(next).length > 0) return
+
+  const confirmed = await confirm({
+    title: '重置这个账号的密码？',
+    description:
+      '重置后 @' + target.username + ' 的全部会话立即失效；新密码只会提交给后端，不会在页面回显。',
+    confirmText: '确认重置',
+    danger: true,
+    icon: 'key',
+  })
+  if (confirmed) await confirmReset()
 }
 
 async function confirmReset(): Promise<void> {
   if (!user.value) return
   passwordSaving.value = true
   passwordError.value = ''
-  passwordNotice.value = ''
   try {
     await resetUserPassword(user.value.id, passwordForm.new_password)
     passwordForm.new_password = ''
-    resetConfirming.value = false
     activeSessions.value = 0
-    passwordNotice.value = '密码已重置，该用户的既有会话已全部失效。新密码不会在此页面回显。'
+    await nextTick()
+    markPasswordSaved()
+    toast.success('密码已重置，该用户的既有会话已全部失效。')
   } catch (error) {
     const fields = fieldErrors(error)
     if (Object.keys(fields).length > 0) {
       passwordErrors.value = fields
+      toast.error('重置失败，请检查表单中的错误')
     } else {
-      passwordError.value = errorMessage(error)
+      const message = errorMessage(error)
+      passwordError.value = message
+      toast.error(message)
     }
   } finally {
     passwordSaving.value = false
@@ -195,7 +233,6 @@ async function confirmReset(): Promise<void> {
 }
 
 // ---------- 授权 / 撤销管理员（仅超级管理员） ----------
-const roleConfirming = ref(false)
 const roleSaving = ref(false)
 const roleError = ref('')
 const roleNotice = ref('')
@@ -204,31 +241,26 @@ const roleActive = computed(() => user.value?.role === 'admin')
 
 const roleActionLabel = computed(() => (roleActive.value ? '撤销管理员' : '授权为管理员'))
 
-const roleConfirmText = computed(() => {
+async function onRoleChange(): Promise<void> {
   const target = user.value
-  if (!target) return ''
-  return roleActive.value
-    ? `确认撤销 @${target.username} 的管理员权限？该用户将立即失去管理后台的访问权限，现有会话不会失效。`
-    : `确认将 @${target.username} 授权为管理员？该用户将立即获得管理后台的访问权限，现有会话不会失效。`
-})
-
-function askRoleChange(): void {
-  if (!canManageRoles.value) return
-  roleError.value = ''
-  roleNotice.value = ''
-  roleConfirming.value = true
-}
-
-async function confirmRoleChange(): Promise<void> {
-  if (!user.value || !canManageRoles.value) return
+  if (!target || !canManageRoles.value) return
   const granting = !roleActive.value
+  const confirmed = await confirm({
+    title: granting ? '授权为管理员？' : '撤销管理员权限？',
+    description: granting
+      ? '将 @' + target.username + ' 授权为管理员后，该用户会立即获得管理后台的访问权限，现有会话不会失效。'
+      : '撤销 @' + target.username + ' 的管理员权限后，该用户会立即失去管理后台的访问权限，现有会话不会失效。',
+    confirmText: granting ? '授权为管理员' : '撤销管理员',
+    danger: !granting,
+    icon: 'shield',
+  })
+  if (!confirmed) return
   roleSaving.value = true
   roleError.value = ''
   roleNotice.value = ''
   try {
-    const data = granting ? await grantAdmin(user.value.id) : await revokeAdmin(user.value.id)
+    const data = granting ? await grantAdmin(target.id) : await revokeAdmin(target.id)
     applyResult(data.user)
-    roleConfirming.value = false
     roleNotice.value = granting ? '已授权为管理员，角色权限立即生效。' : '已撤销管理员权限，角色变更立即生效。'
   } catch (error) {
     roleError.value = errorMessage(error)
@@ -319,29 +351,15 @@ async function confirmRoleChange(): Promise<void> {
         <AlertNote v-if="roleError" kind="error">{{ roleError }}</AlertNote>
 
         <template v-if="canManageRoles">
-          <div v-if="!roleConfirming" class="flex flex-wrap gap-2">
-            <button
-              :class="[ui.button, roleActive ? ui.buttonDanger : ui.buttonPrimary]"
-              type="button"
-              :disabled="roleSaving"
-              @click="askRoleChange"
-            >
-              {{ roleActionLabel }}
-            </button>
-          </div>
-
-          <div v-else class="mt-1">
-            <AlertNote kind="warning">{{ roleConfirmText }}</AlertNote>
-            <div class="flex flex-wrap gap-2">
-              <button :class="[ui.button, ui.buttonPrimary, ui.buttonSmall]" type="button" :disabled="roleSaving" @click="confirmRoleChange">
-                <span v-if="roleSaving" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
-                {{ roleSaving ? '处理中…' : '确认操作' }}
-              </button>
-              <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]" type="button" :disabled="roleSaving" @click="roleConfirming = false">
-                取消
-              </button>
-            </div>
-          </div>
+          <button
+            :class="[ui.button, roleActive ? ui.buttonDanger : ui.buttonPrimary]"
+            type="button"
+            :disabled="roleSaving"
+            @click="onRoleChange"
+          >
+            <span v-if="roleSaving" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
+            {{ roleSaving ? '处理中…' : roleActionLabel }}
+          </button>
         </template>
 
         <p v-else-if="roleActionHint" :class="[ui.muted, 'm-0 mt-[14px]']">{{ roleActionHint }}</p>
@@ -357,29 +375,15 @@ async function confirmRoleChange(): Promise<void> {
           <AlertNote v-if="actionNotice" kind="success">{{ actionNotice }}</AlertNote>
           <AlertNote v-if="actionError" kind="error">{{ actionError }}</AlertNote>
 
-          <div v-if="!suspendConfirming" class="flex flex-wrap gap-2">
-            <button v-if="!isSuspended" :class="[ui.button, ui.buttonDanger]" type="button" :disabled="actionSaving" @click="suspendConfirming = true">
-              停用账号
+          <div class="flex flex-wrap gap-2">
+            <button v-if="!isSuspended" :class="[ui.button, ui.buttonDanger]" type="button" :disabled="actionSaving" @click="onSuspend">
+              <span v-if="actionSaving" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
+              {{ actionSaving ? '处理中…' : '停用账号' }}
             </button>
             <button v-else :class="[ui.button, ui.buttonPrimary]" type="button" :disabled="actionSaving" @click="onUnsuspend">
               <span v-if="actionSaving" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
               {{ actionSaving ? '处理中…' : '恢复账号' }}
             </button>
-          </div>
-
-          <div v-else class="mt-1">
-            <AlertNote kind="warning">
-              确认停用 @{{ user.username }}？停用后该用户的会话会立即失效，且无法执行写操作。
-            </AlertNote>
-            <div class="flex flex-wrap gap-2">
-              <button :class="[ui.button, ui.buttonDanger, ui.buttonSmall]" type="button" :disabled="actionSaving" @click="onSuspend">
-                <span v-if="actionSaving" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
-                {{ actionSaving ? '处理中…' : '确认停用' }}
-              </button>
-              <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]" type="button" :disabled="actionSaving" @click="suspendConfirming = false">
-                取消
-              </button>
-            </div>
           </div>
         </template>
       </section>
@@ -391,11 +395,11 @@ async function confirmRoleChange(): Promise<void> {
         <AlertNote v-if="superAdminProtected" kind="warning">该账号为超级管理员，普通管理员不能处置。</AlertNote>
 
         <template v-else>
-          <AlertNote v-if="passwordNotice" kind="success">{{ passwordNotice }}</AlertNote>
           <AlertNote v-if="passwordError" kind="error">{{ passwordError }}</AlertNote>
 
           <form :class="ui.form" novalidate @submit.prevent="askReset">
             <FormField
+              v-slot="{ describedBy, invalid }"
               label="新密码"
               input-id="admin-reset-password"
               :error="passwordErrors.new_password"
@@ -404,34 +408,28 @@ async function confirmRoleChange(): Promise<void> {
               <input
                 id="admin-reset-password"
                 v-model="passwordForm.new_password"
-                :class="ui.input"
+                :class="[ui.input, invalid && ui.inputError]"
                 type="password"
                 name="new_password"
                 autocomplete="new-password"
                 placeholder="输入新的临时密码"
+                :aria-describedby="describedBy"
+                :aria-invalid="invalid"
                 :disabled="passwordSaving"
               />
             </FormField>
 
-            <div v-if="!resetConfirming" class="flex flex-wrap gap-2">
-              <button :class="[ui.button, ui.buttonSecondary]" type="submit" :disabled="passwordSaving">重置密码</button>
-            </div>
-          </form>
+            <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true"></button>
 
-          <div v-if="resetConfirming" class="mt-1">
-            <AlertNote kind="warning">
-              确认重置 @{{ user.username }} 的密码？该用户的所有会话将立即失效，新密码只会提交给后端、不在页面显示。
-            </AlertNote>
-            <div class="flex flex-wrap gap-2">
-              <button :class="[ui.button, ui.buttonDanger, ui.buttonSmall]" type="button" :disabled="passwordSaving" @click="confirmReset">
-                <span v-if="passwordSaving" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
-                {{ passwordSaving ? '提交中…' : '确认重置' }}
-              </button>
-              <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]" type="button" :disabled="passwordSaving" @click="resetConfirming = false">
-                取消
-              </button>
-            </div>
-          </div>
+            <FormActions
+              :dirty="passwordDirty"
+              :saving="passwordSaving"
+              save-text="重置密码"
+              status="输入新密码后可重置"
+              @save="askReset"
+              @reset="resetPasswordForm"
+            />
+          </form>
         </template>
       </section>
     </template>

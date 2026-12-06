@@ -5,8 +5,11 @@ import { errorMessage, fieldErrors } from '../../api/client'
 import { updateAvatar, updateBanner } from '../../api/media'
 import { deleteBanner, updateProfile } from '../../api/users'
 import AlertNote from '../../components/AlertNote.vue'
+import FormActions from '../../components/FormActions.vue'
 import FormField from '../../components/FormField.vue'
 import UserAvatar from '../../components/UserAvatar.vue'
+import { useDirtyTracker, useUnsavedGuard } from '../../composables/useDirtyForm'
+import { useToast } from '../../composables/useToast'
 import { authState, setCurrentUser } from '../../stores/auth'
 import { ui } from '../../styles/ui'
 
@@ -16,9 +19,20 @@ const form = reactive({
   nickname: authState.user?.nickname ?? '',
   bio: authState.user?.bio ?? '',
 })
+const toast = useToast()
 const saving = ref(false)
-const saved = ref(false)
 const formError = ref('')
+// 脏状态：昵称或简介变化即标记未保存；离开页面前确认
+const { dirty, markSaved } = useDirtyTracker([() => form.nickname, () => form.bio])
+useUnsavedGuard(() => dirty.value)
+
+function resetForm(): void {
+  form.nickname = authState.user?.nickname ?? ''
+  form.bio = authState.user?.bio ?? ''
+  errors.value = {}
+  formError.value = ''
+  markSaved()
+}
 const errors = ref<Record<string, string>>({})
 const suspended = computed(() => authState.user?.status === 'suspended')
 
@@ -114,7 +128,6 @@ async function onRemoveBanner(): Promise<void> {
 async function onSubmit(): Promise<void> {
   errors.value = {}
   formError.value = ''
-  saved.value = false
 
   const nickname = form.nickname.trim()
   if (!nickname) {
@@ -128,7 +141,8 @@ async function onSubmit(): Promise<void> {
     setCurrentUser(data.user)
     form.nickname = data.user.nickname
     form.bio = data.user.bio ?? ''
-    saved.value = true
+    markSaved()
+    toast.success('资料已保存')
   } catch (error) {
     const fields = fieldErrors(error)
     if (Object.keys(fields).length > 0) {
@@ -229,38 +243,58 @@ async function onSubmit(): Promise<void> {
     <p :class="[ui.pageDesc]">这些信息会展示在你的个人主页上。</p>
 
     <AlertNote v-if="suspended" kind="warning">账号已被停用，暂时无法保存资料，请联系管理员。</AlertNote>
-    <AlertNote v-if="saved" kind="success">资料已保存。</AlertNote>
     <AlertNote v-if="formError" kind="error">{{ formError }}</AlertNote>
 
     <form :class="[ui.form]" novalidate @submit.prevent="onSubmit">
-      <FormField label="昵称" input-id="profile-nickname" :error="errors.nickname" hint="展示在主页与其他用户可见的位置">
+      <FormField
+        v-slot="{ describedBy, invalid }"
+        label="昵称"
+        input-id="profile-nickname"
+        :error="errors.nickname"
+        hint="展示在主页与其他用户可见的位置"
+        required
+      >
         <input
           id="profile-nickname"
           v-model="form.nickname"
-          :class="[ui.input]"
+          :class="[ui.input, invalid && ui.inputError]"
           type="text"
           name="nickname"
           autocomplete="nickname"
           placeholder="你的昵称"
+          :aria-describedby="describedBy"
+          :aria-invalid="invalid"
           :disabled="saving || suspended"
         />
       </FormField>
 
-      <FormField label="简介" input-id="profile-bio" :error="errors.bio" :hint="`当前 ${form.bio.length} 字`">
+      <FormField
+        v-slot="{ describedBy, invalid }"
+        label="简介"
+        input-id="profile-bio"
+        :error="errors.bio"
+        :hint="`当前 ${form.bio.length} 字`"
+      >
         <textarea
           id="profile-bio"
           v-model="form.bio"
-          :class="[ui.input, ui.textarea]"
+          :class="[ui.input, ui.textarea, invalid && ui.inputError]"
           name="bio"
           placeholder="简单介绍一下自己"
+          :aria-describedby="describedBy"
+          :aria-invalid="invalid"
           :disabled="saving || suspended"
         ></textarea>
       </FormField>
 
-      <button :class="[ui.button, ui.buttonPrimary]" type="submit" :disabled="saving || suspended">
-        <span v-if="saving" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
-        {{ saving ? '保存中…' : '保存资料' }}
-      </button>
+      <FormActions
+        :dirty="dirty"
+        :saving="saving"
+        :disabled="suspended"
+        save-text="保存资料"
+        @save="onSubmit"
+        @reset="resetForm"
+      />
     </form>
   </section>
 </template>

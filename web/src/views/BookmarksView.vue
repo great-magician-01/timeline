@@ -6,7 +6,7 @@ import { computed, onMounted, ref } from 'vue'
 import AlertNote from '../components/AlertNote.vue'
 import BookmarkFolderDialog from '../components/BookmarkFolderDialog.vue'
 import PostCard from '../components/PostCard.vue'
-import EmptyState from '../components/EmptyState.vue'
+import PostFeed from '../components/PostFeed.vue'
 import { errorMessage } from '../api/client'
 import { listBookmarks, listBookmarkFolders } from '../api/social'
 import type { BookmarkFolder, PostBrief } from '../api/types'
@@ -16,10 +16,9 @@ import { ui } from '../styles/ui'
 /** 夹过滤三态：''=全部、'default'=未分组、其余为收藏夹 ID */
 const activeFolder = ref('')
 const folders = ref<BookmarkFolder[]>([])
-const foldersLoading = ref(false)
 const foldersError = ref('')
 
-const { items, loading, loadingMore, hasMore, error, loadMore, reload } = useCursorList<
+const { items, loading, loadingMore, hasMore, error, loaded, loadMore, reload } = useCursorList<
   PostBrief,
   { folder_id?: string }
 >({
@@ -28,15 +27,13 @@ const { items, loading, loadingMore, hasMore, error, loadMore, reload } = useCur
 })
 
 async function loadFolders(): Promise<void> {
-  foldersLoading.value = true
   foldersError.value = ''
   try {
     const result = await listBookmarkFolders()
     folders.value = result.items
   } catch (err) {
+    // 收藏夹只影响过滤标签：失败时保留已有标签并给出提示与重试入口
     foldersError.value = errorMessage(err)
-  } finally {
-    foldersLoading.value = false
   }
 }
 
@@ -84,7 +81,7 @@ function onMoved(): void {
   void reload()
 }
 
-// 收藏页条目在被取消收藏后即时移除（卡片按钮与操作提示已在 PostCard 内处理）
+// 收藏页条目在被取消收藏后即时移除（卡片按钮与提示已在 PostCard 内处理）
 function onBookmarkChange(payload: { id: string; bookmarked: boolean }): void {
   if (payload.bookmarked) return
   items.value = items.value.filter((item) => item.id !== payload.id)
@@ -138,66 +135,37 @@ const activeFolderLabel = computed(() => {
         </button>
       </div>
 
-      <AlertNote v-if="error && items.length > 0" kind="error">{{ error }}</AlertNote>
+      <AlertNote v-if="foldersError" kind="error">
+        {{ foldersError }}
+        <button type="button" class="ml-2 font-semibold underline" @click="loadFolders">重试</button>
+      </AlertNote>
 
-      <div v-if="loading" :class="[ui.card, ui.cardPad]">
-        <p :class="[ui.loadingRow]"><span :class="[ui.spinner]" aria-hidden="true"></span> 正在加载收藏…</p>
-      </div>
-
-      <template v-else-if="error && items.length === 0">
-        <AlertNote kind="error">{{ error }}</AlertNote>
-        <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'self-start']" type="button" @click="reload()">
-          重试
-        </button>
-      </template>
-
-      <section v-else-if="items.length === 0" :class="[ui.card]">
-        <EmptyState
-          icon="bookmark"
-          :title="`「${activeFolderLabel}」还没有收藏`"
-          description="在帖子卡片的收藏按钮上点击即可收藏；收藏夹分组可以在「管理收藏夹」中创建。"
-        />
-      </section>
-
-      <template v-else>
-        <div class="grid gap-2">
-          <PostCard
-            v-for="item in items"
-            :key="item.id"
-            :post="item"
-            @bookmark-change="onBookmarkChange"
-          >
-            <template #actions-extra>
-              <button
-                type="button"
-                class="inline-flex items-center gap-[5px] rounded-[8px] px-2 py-[5px] text-[13px] text-ink-3 hover-not-disabled:bg-hover hover-not-disabled:text-ink! disabled:cursor-not-allowed disabled:opacity-60"
-                title="移动到收藏夹"
-                @click="openMove(item)"
-              >
-                <span>移动</span>
-              </button>
-            </template>
-          </PostCard>
-        </div>
-
-        <div class="flex justify-center">
-          <button
-            v-if="hasMore"
-            :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
-            type="button"
-            :disabled="loadingMore"
-            @click="loadMore()"
-          >
-            <span
-              v-if="loadingMore"
-              :class="[ui.spinner, 'size-[14px]! border-border! border-t-primary! opacity-80']"
-              aria-hidden="true"
-            ></span>
-            {{ loadingMore ? '正在加载…' : '加载更多' }}
-          </button>
-          <p v-else :class="[ui.muted, 'm-0']">已加载全部收藏</p>
-        </div>
-      </template>
+      <PostFeed
+        :loading="loading"
+        :loading-more="loadingMore"
+        :error="error"
+        :loaded="loaded"
+        :has-more="hasMore"
+        :count="items.length"
+        empty-icon="bookmark"
+        :empty-title="`「${activeFolderLabel}」还没有收藏`"
+        empty-description="在帖子卡片的收藏按钮上点击即可收藏；收藏夹分组可以在「管理收藏夹」中创建。"
+        @load-more="loadMore"
+        @retry="reload"
+      >
+        <PostCard
+          v-for="item in items"
+          :key="item.id"
+          :post="item"
+          @bookmark-change="onBookmarkChange"
+        >
+          <template #actions-extra>
+            <button type="button" :class="ui.act" title="移动到收藏夹" @click="openMove(item)">
+              <span>移动</span>
+            </button>
+          </template>
+        </PostCard>
+      </PostFeed>
 
       <BookmarkFolderDialog
         v-if="dialogOpen"

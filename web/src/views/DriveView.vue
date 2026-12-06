@@ -20,6 +20,8 @@ import type { DriveFile, DriveFolder, DriveVisibility } from '../api/types'
 import AlertNote from '../components/AlertNote.vue'
 import AppIcon from '../components/AppIcon.vue'
 import EmptyState from '../components/EmptyState.vue'
+import { useConfirm } from '../composables/useConfirm'
+import { useToast } from '../composables/useToast'
 import { ui } from '../styles/ui'
 import { formatBytes } from '../utils/format'
 
@@ -33,10 +35,11 @@ const loadingMore = ref(false)
 const hasMore = ref(false)
 const cursor = ref<string | null>(null)
 const error = ref('')
-const actionError = ref('')
-const actionNotice = ref('')
 const usedBytes = ref(0)
 const quotaBytes = ref(0)
+
+const { confirm } = useConfirm()
+const toast = useToast()
 
 const uploading = ref(false)
 const uploadPercent = ref(0)
@@ -118,7 +121,6 @@ function chooseFolder(value: 'all' | 'root' | string): void {
   if (currentFolder.value === value) return
   currentFolder.value = value
   renaming.value = false
-  actionError.value = ''
   void load(true)
 }
 
@@ -144,8 +146,6 @@ async function onFilesSelected(event: Event): Promise<void> {
   if (selected.length === 0 || uploading.value) return
   const folderId = currentFolder.value === 'all' || currentFolder.value === 'root' ? null : currentFolder.value
   uploading.value = true
-  actionError.value = ''
-  actionNotice.value = ''
   try {
     for (const file of selected) {
       uploadName.value = file.name
@@ -154,11 +154,13 @@ async function onFilesSelected(event: Event): Promise<void> {
         uploadPercent.value = percent
       }, { source: 'drive', folderId })
     }
-    actionNotice.value = `已上传 ${selected.length} 个文件到${uploadTargetName.value}。`
+    toast.success(`已上传 ${selected.length} 个文件`, {
+      description: `已保存到${uploadTargetName.value}。`,
+    })
     await refreshFolders()
     await load(true)
   } catch (err) {
-    actionError.value = errorMessage(err)
+    toast.error(errorMessage(err))
   } finally {
     uploading.value = false
     uploadName.value = ''
@@ -170,7 +172,6 @@ async function submitCreateFolder(): Promise<void> {
   const name = folderFormName.value.trim()
   if (!name || folderBusy.value) return
   folderBusy.value = true
-  actionError.value = ''
   try {
     const result = await createDriveFolder(name)
     folderFormName.value = ''
@@ -178,8 +179,9 @@ async function submitCreateFolder(): Promise<void> {
     currentFolder.value = result.folder.id
     await refreshFolders()
     await load(true)
+    toast.success(`已创建文件夹「${name}」`)
   } catch (err) {
-    actionError.value = errorMessage(err)
+    toast.error(errorMessage(err))
   } finally {
     folderBusy.value = false
   }
@@ -189,7 +191,6 @@ function startRename(): void {
   if (!currentFolderObj.value) return
   renameName.value = currentFolderObj.value.name
   renaming.value = true
-  actionError.value = ''
 }
 
 async function submitRename(): Promise<void> {
@@ -197,14 +198,14 @@ async function submitRename(): Promise<void> {
   const name = renameName.value.trim()
   if (!folder || !name || renameBusy.value) return
   renameBusy.value = true
-  actionError.value = ''
   try {
     await renameDriveFolder(folder.id, name)
     renaming.value = false
     await refreshFolders()
     await load(true)
+    toast.success('文件夹已重命名')
   } catch (err) {
-    actionError.value = errorMessage(err)
+    toast.error(errorMessage(err))
   } finally {
     renameBusy.value = false
   }
@@ -214,19 +215,25 @@ async function changeFolderVisibility(visibility: DriveVisibility): Promise<void
   const folder = currentFolderObj.value
   if (!folder || folderBusy.value) return
   if (visibility === 'public' && folder.file_count > 0) {
-    const ok = window.confirm('把文件夹内全部文件设为公开？若任一文件被非公开或已删除文章引用，整批会失败。')
-    if (!ok) return
+    const confirmed = await confirm({
+      title: '把文件夹内全部文件设为公开？',
+      description: '公开后文件可被任何人访问；若任一文件被非公开或已删除文章引用，整批会失败。',
+      confirmText: '全部公开',
+      danger: true,
+      icon: 'alert',
+    })
+    if (!confirmed) return
   }
   folderBusy.value = true
-  actionError.value = ''
-  actionNotice.value = ''
   try {
     await setDriveFolderVisibility(folder.id, visibility)
-    actionNotice.value = `已把“${folder.name}”内文件统一设为${visibility === 'public' ? '公开' : '私密'}。`
+    toast.success(
+      `已把“${folder.name}”内文件统一设为${visibility === 'public' ? '公开' : '私密'}。`,
+    )
     await refreshFolders()
     await load(true)
   } catch (err) {
-    actionError.value = errorMessage(err)
+    toast.error(errorMessage(err))
   } finally {
     folderBusy.value = false
   }
@@ -235,31 +242,37 @@ async function changeFolderVisibility(visibility: DriveVisibility): Promise<void
 async function removeFolder(): Promise<void> {
   const folder = currentFolderObj.value
   if (!folder || folderBusy.value) return
-  const ok = window.confirm(`删除文件夹“${folder.name}”？仅空文件夹可以删除，文件需先移出。`)
-  if (!ok) return
-  folderBusy.value = true
-  actionError.value = ''
-  try {
-    await deleteDriveFolder(folder.id)
-    currentFolder.value = 'all'
-    await refreshFolders()
-    await load(true)
-  } catch (err) {
-    actionError.value = errorMessage(err)
-  } finally {
-    folderBusy.value = false
-  }
+  const confirmed = await confirm({
+    title: `删除文件夹“${folder.name}”？`,
+    description: '仅空文件夹可以删除，文件需先移出。删除后文件夹不再显示。',
+    confirmText: '删除文件夹',
+    danger: true,
+    icon: 'trash',
+    action: async () => {
+      try {
+        await deleteDriveFolder(folder.id)
+      } catch (err) {
+        toast.error(errorMessage(err))
+        throw err
+      }
+    },
+  })
+  if (!confirmed) return
+  currentFolder.value = 'all'
+  await refreshFolders()
+  await load(true)
+  toast.success('文件夹已删除')
 }
 
 async function toggleFileVisibility(file: DriveFile): Promise<void> {
   const target: DriveVisibility = file.visibility === 'public' ? 'private' : 'public'
-  actionError.value = ''
   try {
     await setDriveFileVisibility(file.id, target)
     file.visibility = target
     await refreshFolders()
+    toast.success(target === 'public' ? '文件已设为公开' : '文件已设为私密')
   } catch (err) {
-    actionError.value = errorMessage(err)
+    toast.error(errorMessage(err))
   }
 }
 
@@ -267,29 +280,38 @@ async function changeFileFolder(file: DriveFile, event: Event): Promise<void> {
   const raw = (event.target as HTMLSelectElement).value
   const folderId = raw === '' ? null : raw
   if (file.folder_id === folderId) return
-  actionError.value = ''
   try {
     await moveDriveFile(file.id, folderId)
     file.folder_id = folderId
     file.folder_name = folderId ? folders.value.find((folder) => folder.id === folderId)?.name ?? '' : ''
     await refreshFolders()
+    toast.success('文件已移动')
   } catch (err) {
-    actionError.value = errorMessage(err)
+    toast.error(errorMessage(err))
     await load(true)
   }
 }
 
 async function removeFile(file: DriveFile): Promise<void> {
-  const ok = window.confirm(`从网盘删除“${file.original_filename}”？文章中的引用仍可用，删除不会释放存储配额。`)
-  if (!ok) return
-  actionError.value = ''
-  try {
-    await deleteDriveFile(file.id)
-    files.value = files.value.filter((item) => item.id !== file.id)
-    await refreshFolders()
-  } catch (err) {
-    actionError.value = errorMessage(err)
-  }
+  const confirmed = await confirm({
+    title: `从网盘删除“${file.original_filename}”？`,
+    description: '文章中的引用仍可用，删除不会释放存储配额。',
+    confirmText: '删除文件',
+    danger: true,
+    icon: 'trash',
+    action: async () => {
+      try {
+        await deleteDriveFile(file.id)
+      } catch (err) {
+        toast.error(errorMessage(err))
+        throw err
+      }
+    },
+  })
+  if (!confirmed) return
+  files.value = files.value.filter((item) => item.id !== file.id)
+  await refreshFolders()
+  toast.success('文件已从网盘删除')
 }
 
 onMounted(() => {
@@ -472,13 +494,20 @@ onMounted(() => {
         </form>
       </section>
 
-      <AlertNote v-if="actionError" kind="error">{{ actionError }}</AlertNote>
-      <AlertNote v-if="actionNotice" kind="success">{{ actionNotice }}</AlertNote>
       <AlertNote v-if="error" kind="error">{{ error }}</AlertNote>
 
       <p v-if="loading" :class="[ui.card, ui.loadingRow]">
         <span :class="ui.spinner" aria-hidden="true"></span> 加载中…
       </p>
+      <!-- 错误优先于空态：请求失败且没有条目时显示错误与重试，而不是「这里还没有文件」 -->
+      <div
+        v-else-if="error && files.length === 0"
+        :class="[ui.card, 'grid justify-items-center gap-2 px-6 py-14 text-center']"
+      >
+        <p class="m-0 text-[15px] font-bold text-ink">文件加载失败</p>
+        <p class="m-0 max-w-[38ch] text-[13.5px] text-ink-3">{{ error }}</p>
+        <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'mt-3']" type="button" @click="load(true)">重试</button>
+      </div>
       <EmptyState v-else-if="files.length === 0" icon="folder" title="这里还没有文件">
         上传文件，或在文章编辑器中上传附件；之后可以在这里管理公开级别、移动和删除。
       </EmptyState>

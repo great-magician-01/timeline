@@ -8,6 +8,8 @@ import AppIcon from './AppIcon.vue'
 import { errorMessage } from '../api/client'
 import { bookmarkPost, createBookmarkFolder, deleteBookmarkFolder, renameBookmarkFolder } from '../api/social'
 import type { BookmarkFolder } from '../api/types'
+import { useConfirm } from '../composables/useConfirm'
+import { useToast } from '../composables/useToast'
 import { ui } from '../styles/ui'
 
 const props = defineProps<{
@@ -30,7 +32,6 @@ const emit = defineEmits<{
 }>()
 
 const name = ref('')
-const error = ref('')
 /** 提交中的操作标识：create/rename:<id>/delete:<id>/move */
 const busyOp = ref('')
 /** 重命名中的收藏夹 ID 与草稿名 */
@@ -38,6 +39,8 @@ const renamingId = ref('')
 const renamingName = ref('')
 
 const busy = () => busyOp.value !== ''
+const { confirm } = useConfirm()
+const toast = useToast()
 
 function requestClose(): void {
   if (busy()) return
@@ -55,11 +58,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 async function run<T>(op: string, action: () => Promise<T>): Promise<T | null> {
   busyOp.value = op
-  error.value = ''
   try {
     return await action()
   } catch (err) {
-    error.value = errorMessage(err)
+    toast.error(errorMessage(err))
     return null
   } finally {
     busyOp.value = ''
@@ -73,6 +75,7 @@ async function createFolder(): Promise<void> {
   if (!created) return
   name.value = ''
   emit('folders-changed')
+  toast.success(`已创建收藏夹「${trimmed}」`)
 }
 
 function startRename(folder: BookmarkFolder): void {
@@ -92,18 +95,32 @@ async function confirmRename(): Promise<void> {
   if (!updated) return
   renamingId.value = ''
   emit('folders-changed')
+  toast.success('收藏夹已重命名')
 }
 
 async function removeFolder(folder: BookmarkFolder): Promise<void> {
   const count = folder.bookmark_count
-  const message =
-    count > 0
-      ? `删除「${folder.name}」后其中 ${count} 条收藏将回到默认收藏。确认删除？`
-      : `确认删除收藏夹「${folder.name}」？`
-  if (!window.confirm(message)) return
-  const done = await run(`delete:${folder.id}`, () => deleteBookmarkFolder(folder.id))
-  if (done === null) return
+  busyOp.value = `delete:${folder.id}`
+  const confirmed = await confirm({
+    title: `删除收藏夹「${folder.name}」？`,
+    description:
+      count > 0 ? `其中 ${count} 条收藏将回到默认收藏。` : '删除后该收藏夹不再显示。',
+    confirmText: '删除收藏夹',
+    danger: true,
+    icon: 'trash',
+    action: async () => {
+      try {
+        await deleteBookmarkFolder(folder.id)
+      } catch (err) {
+        toast.error(errorMessage(err))
+        throw err
+      }
+    },
+  })
+  busyOp.value = ''
+  if (!confirmed) return
   emit('folders-changed')
+  toast.success('收藏夹已删除')
 }
 
 /** 选择移动目标；与当前归属相同则视为取消 */
@@ -117,12 +134,14 @@ async function moveTo(folderId: string | null): Promise<void> {
   if (!result) return
   emit('moved', { postId: props.postId, folderId })
   emit('close')
+  toast.success('收藏已移动')
 }
 </script>
 
 <template>
+  <!-- z-[45]：低于全局确认框（z-50）与 Toast（z-60），保证弹层内的确认框可见可点 -->
   <div
-    class="fixed inset-0 z-[60] flex items-center justify-center bg-overlay p-6"
+    class="fixed inset-0 z-[45] flex items-center justify-center bg-overlay p-6"
     role="dialog"
     aria-modal="true"
     aria-labelledby="bookmark-folder-dialog-title"
@@ -246,11 +265,6 @@ async function moveTo(folderId: string | null): Promise<void> {
           还没有收藏夹；收藏默认进入「默认收藏」，也可以创建收藏夹分组管理。
         </li>
       </ul>
-
-      <p v-if="error" :class="[ui.alert, ui.alertVariants.warning.root]">
-        <AppIcon name="alert" :size="17" :class="[ui.alertIcon, ui.alertVariants.warning.icon]" />
-        <span :class="ui.alertText">{{ error }}</span>
-      </p>
     </section>
   </div>
 </template>
