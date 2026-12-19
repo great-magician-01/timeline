@@ -119,13 +119,7 @@ func TestAccountIntegration(t *testing.T) {
 	status, _, _, raw = secondSession.Call(http.MethodGet, "/api/v1/auth/me", false, nil)
 	testkit.ExpectStatus(t, status, http.StatusUnauthorized, raw)
 
-	admin.RefreshCSRF()
-	status, _, payload, raw = admin.Call(http.MethodPost, "/api/v1/auth/login", true, map[string]any{
-		"identifier": testkit.IntegrationAdminEmail,
-		"password":   testkit.IntegrationAdminPassword,
-	})
-	testkit.ExpectStatus(t, status, http.StatusOK, raw)
-	testkit.MustSetCSRF(t, payload, admin)
+	// admin 已在通过注册审核时登录并持有有效会话与 CSRF，无需重复登录。
 
 	status, _, _, raw = user.Call(http.MethodGet, "/api/v1/admin/users", false, nil)
 	testkit.ExpectStatus(t, status, http.StatusForbidden, raw)
