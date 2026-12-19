@@ -107,9 +107,6 @@ func TestConfigFallsBackToDefaults(t *testing.T) {
 	if !body.RegistrationEnabled {
 		t.Fatal("设置缺失时应回退默认开放注册")
 	}
-	if body.BootstrapRequired {
-		t.Fatal("初始化状态查询失败时应回退 false")
-	}
 }
 
 func TestMeRequiresViewer(t *testing.T) {

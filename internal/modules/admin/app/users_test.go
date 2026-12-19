@@ -251,6 +251,86 @@ func TestUnsuspendUserDoesNotPausePendingJobs(t *testing.T) {
 	}
 }
 
+// ===== 注册审核（通过 / 拒绝） =====
+
+func TestReviewUserApproveAndReject(t *testing.T) {
+	env := newAdminTestEnv(t)
+	env.auth.user.Status = model.StatusPending
+	env.clock.Advance(30 * time.Second)
+	now := env.clock.Now()
+
+	updated, err := env.service.ApproveUser(context.Background(), adminActor(), env.auth.user.ID)
+	if err != nil {
+		t.Fatalf("审核通过失败: %v", err)
+	}
+	if updated.Status != model.StatusActive {
+		t.Fatalf("通过后状态 = %q，期望 active", updated.Status)
+	}
+	if env.auth.reviewInput == nil {
+		t.Fatal("auth 端口未收到审核调用")
+	}
+	input := *env.auth.reviewInput
+	if input.ActorID != adminActor().ID || input.TargetID != env.auth.user.ID || !input.Approve || !input.At.Equal(now) {
+		t.Fatalf("ReviewRegistration 入参不符: %+v", input)
+	}
+	if actions := env.audit.actions(); len(actions) != 1 || actions[0] != contracts.AuditActionUserApprove {
+		t.Fatalf("应只由 auth 端口写一条 user_approve 审计，实际: %v", actions)
+	}
+
+	env.auth.user.Status = model.StatusPending
+	rejected, err := env.service.RejectUser(context.Background(), adminActor(), env.auth.user.ID)
+	if err != nil {
+		t.Fatalf("审核拒绝失败: %v", err)
+	}
+	if rejected.Status != model.StatusRejected {
+		t.Fatalf("拒绝后状态 = %q，期望 rejected", rejected.Status)
+	}
+	if env.auth.reviewInput == nil || env.auth.reviewInput.Approve {
+		t.Fatalf("拒绝审核入参不符: %+v", env.auth.reviewInput)
+	}
+	if actions := env.audit.actions(); len(actions) != 2 || actions[1] != contracts.AuditActionUserReject {
+		t.Fatalf("应写一条 user_reject 审计，实际: %v", actions)
+	}
+}
+
+func TestReviewUserRejectsNonAdminActorAndAI(t *testing.T) {
+	env := newAdminTestEnv(t)
+	env.auth.user.Status = model.StatusPending
+	actor := model.Viewer{ID: 3, Authenticated: true}
+	if _, err := env.service.ApproveUser(context.Background(), actor, env.auth.user.ID); !apperr.IsKind(err, apperr.KindForbidden) {
+		t.Fatalf("非管理员审核期望 forbidden，实际: %v", err)
+	}
+	if env.auth.reviewInput != nil || len(env.audit.entries) != 0 {
+		t.Fatal("越权请求不应调用 auth 端口或写审计")
+	}
+
+	envAI := newAdminTestEnv(t)
+	envAI.auth.user.IsAI = true
+	if _, err := envAI.service.RejectUser(context.Background(), adminActor(), envAI.auth.user.ID); !apperr.IsKind(err, apperr.KindValidation) {
+		t.Fatalf("AI 账号审核期望 validation，实际: %v", err)
+	}
+	if envAI.auth.reviewInput != nil {
+		t.Fatal("AI 账号不应调用 auth 端口")
+	}
+}
+
+func TestReviewUserPropagatesErrors(t *testing.T) {
+	env := newAdminTestEnv(t)
+	if _, err := env.service.ApproveUser(context.Background(), adminActor(), 99); !apperr.IsKind(err, apperr.KindNotFound) {
+		t.Fatalf("目标不存在期望 not_found，实际: %v", err)
+	}
+
+	env.auth.user.Status = model.StatusPending
+	sentinel := errors.New("注册审核失败")
+	env.auth.reviewErr = sentinel
+	if _, err := env.service.ApproveUser(context.Background(), adminActor(), env.auth.user.ID); !errors.Is(err, sentinel) {
+		t.Fatalf("期望透传端口错误，实际: %v", err)
+	}
+	if len(env.audit.entries) != 0 {
+		t.Fatalf("端口失败时不应写审计")
+	}
+}
+
 // ===== 重置密码 =====
 
 func TestResetPasswordRejectsNonAdminActor(t *testing.T) {

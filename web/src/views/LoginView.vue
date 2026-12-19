@@ -20,7 +20,6 @@ const submitting = ref(false)
 const formError = ref('')
 const errors = ref<Record<string, string>>({})
 const registeredNotice = ref(route.query.registered === '1')
-const firstAdminNotice = ref(route.query.first_admin === '1')
 const identifierInput = ref<HTMLInputElement | null>(null)
 const showPassword = ref(false)
 
@@ -76,10 +75,9 @@ async function onSubmit(): Promise<void> {
       <h1 :class="[ui.pageTitle]">登录</h1>
       <p :class="[ui.pageDesc]">使用用户名或邮箱登录，继续管理你的资料与账号。</p>
 
-      <AlertNote v-if="firstAdminNotice" kind="success">
-        首位注册用户已成为超级管理员，请登录后进入管理后台完成初始化。
+      <AlertNote v-if="registeredNotice" kind="success">
+        注册申请已提交，管理员审核通过后即可登录。
       </AlertNote>
-      <AlertNote v-else-if="registeredNotice" kind="success">注册成功，请使用新账号登录。</AlertNote>
 
       <form :class="[ui.form]" novalidate @submit.prevent="onSubmit">
         <FormField

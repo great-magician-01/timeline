@@ -103,6 +103,37 @@ func (h *Handler) changeUserStatus(c *gin.Context, suspend bool) {
 	c.JSON(http.StatusOK, gin.H{"user": userResponseFor(updated)})
 }
 
+// ApproveUser 处理 POST /api/v1/admin/users/:id/approve：通过待审核账号的注册申请。
+func (h *Handler) ApproveUser(c *gin.Context) { h.reviewUser(c, true) }
+
+// RejectUser 处理 POST /api/v1/admin/users/:id/reject：拒绝待审核账号的注册申请。
+func (h *Handler) RejectUser(c *gin.Context) { h.reviewUser(c, false) }
+
+func (h *Handler) reviewUser(c *gin.Context, approve bool) {
+	id, ok := h.pathID(c, "id")
+	if !ok {
+		return
+	}
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	var (
+		updated model.User
+		err     error
+	)
+	if approve {
+		updated, err = h.service.ApproveUser(c.Request.Context(), actor, id)
+	} else {
+		updated, err = h.service.RejectUser(c.Request.Context(), actor, id)
+	}
+	if err != nil {
+		h.fail(c, "注册审核失败", err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"user": userResponseFor(updated)})
+}
+
 // ResetPassword 处理 POST /api/v1/admin/users/:id/reset-password。
 func (h *Handler) ResetPassword(c *gin.Context) {
 	id, ok := h.pathID(c, "id")

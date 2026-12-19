@@ -4,6 +4,8 @@ package audit
 const (
 	ActionUserSuspend      = "user_suspend"
 	ActionUserUnsuspend    = "user_unsuspend"
+	ActionUserApprove      = "user_approve"
+	ActionUserReject       = "user_reject"
 	ActionUserResetPwd     = "user_reset_password"
 	ActionUserGrantAdmin   = "user_grant_admin"
 	ActionUserRevokeAdmin  = "user_revoke_admin"

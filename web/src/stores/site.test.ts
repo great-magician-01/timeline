@@ -14,32 +14,32 @@ beforeEach(async () => {
 })
 
 describe('loadSiteConfig', () => {
-  it('加载成功写入注册开关与初始化标记', async () => {
-    getAuthConfig.mockResolvedValue({ registration_enabled: false, bootstrap_required: false })
+  it('加载成功写入注册开关', async () => {
+    getAuthConfig.mockResolvedValue({ registration_enabled: false })
 
     await site.loadSiteConfig()
 
     expect(site.siteState.registrationEnabled).toBe(false)
-    expect(site.siteState.bootstrapRequired).toBe(false)
     expect(site.siteState.ready).toBe(true)
     expect(site.registrationOpen.value).toBe(false)
   })
 
-  it('空库初始化窗口：注册开关关闭时入口仍开放', async () => {
-    getAuthConfig.mockResolvedValue({ registration_enabled: false, bootstrap_required: true })
+  it('开放注册时入口开放', async () => {
+    getAuthConfig.mockResolvedValue({ registration_enabled: true })
 
     await site.loadSiteConfig()
 
+    expect(site.siteState.registrationEnabled).toBe(true)
     expect(site.registrationOpen.value).toBe(true)
   })
 
   it('并发调用共享同一次请求', async () => {
-    let resolve!: (value: { registration_enabled: boolean; bootstrap_required: boolean }) => void
+    let resolve!: (value: { registration_enabled: boolean }) => void
     getAuthConfig.mockImplementationOnce(() => new Promise((r) => { resolve = r }))
 
     const first = site.loadSiteConfig()
     const second = site.loadSiteConfig()
-    resolve({ registration_enabled: true, bootstrap_required: false })
+    resolve({ registration_enabled: true })
     await Promise.all([first, second])
 
     expect(getAuthConfig).toHaveBeenCalledTimes(1)
@@ -51,7 +51,7 @@ describe('loadSiteConfig', () => {
     expect(site.siteState.ready).toBe(true)
     expect(site.registrationOpen.value).toBe(true)
 
-    getAuthConfig.mockResolvedValueOnce({ registration_enabled: false, bootstrap_required: false })
+    getAuthConfig.mockResolvedValueOnce({ registration_enabled: false })
     await site.loadSiteConfig()
     expect(site.registrationOpen.value).toBe(false)
   })

@@ -12,9 +12,12 @@ const (
 )
 
 // 账号状态（与 users.status 的 CHECK 约束一致）。
+// pending 为注册待管理员审核；rejected 为审核未通过，均不可登录。
 const (
 	StatusActive    = "active"
 	StatusSuspended = "suspended"
+	StatusPending   = "pending"
+	StatusRejected  = "rejected"
 )
 
 // 帖子状态与可见性（与 migrations 中的 CHECK 约束一致）。
@@ -152,6 +155,12 @@ func (u User) IsSuspended() bool { return u.Status == StatusSuspended }
 
 // IsActive 表示账号处于正常状态。
 func (u User) IsActive() bool { return u.Status == StatusActive }
+
+// IsPending 表示账号已注册但尚未通过管理员审核。
+func (u User) IsPending() bool { return u.Status == StatusPending }
+
+// IsRejected 表示注册申请未通过管理员审核。
+func (u User) IsRejected() bool { return u.Status == StatusRejected }
 
 // IsAdmin 表示账号拥有管理员角色（AI 账号不通过角色获得管理权限）。
 func (u User) IsAdmin() bool { return u.Role == RoleAdmin }

@@ -1,5 +1,5 @@
 // Package domain 定义 auth 模块的纯规则：账号角色与状态、注册/资料校验、
-// 首注册超管不变式与会话判定。本包不访问数据库、不依赖 HTTP。
+// 超管不变式与固定管理员保留名校验。本包不访问数据库、不依赖 HTTP。
 package domain
 
 import (
@@ -25,6 +25,14 @@ const (
 // 注册用户名为 3-32 位、字母开头、仅字母数字下划线。
 var usernamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{2,31}$`)
 
+// AdminUsername 是启动自动初始化的固定超级管理员账号名。
+const AdminUsername = "admin"
+
+// IsReservedUsername 判断用户名是否为系统保留名（固定管理员账号，大小写不敏感）。
+func IsReservedUsername(username string) bool {
+	return strings.EqualFold(strings.TrimSpace(username), AdminUsername)
+}
+
 // RegisterInput 是注册用例输入（HTTP 层负责 JSON 解码后转换）。
 type RegisterInput struct {
 	Username string
@@ -39,6 +47,8 @@ func NormalizeRegistration(in RegisterInput) (RegisterInput, map[string]string) 
 	details := make(map[string]string)
 	if !usernamePattern.MatchString(in.Username) {
 		details["username"] = "用户名需为 3-32 位，以字母开头，只能包含字母、数字和下划线"
+	} else if IsReservedUsername(in.Username) {
+		details["username"] = "该用户名为系统保留，请更换"
 	}
 	if len(in.Email) > 254 || !validEmail(in.Email) {
 		details["email"] = "请输入有效邮箱地址"
@@ -65,6 +75,9 @@ func validEmail(email string) bool {
 func ValidateUsername(username string) error {
 	if !usernamePattern.MatchString(username) {
 		return apperr.Validation("用户名需为 3-32 位，以字母开头，只能包含字母、数字和下划线")
+	}
+	if IsReservedUsername(username) {
+		return apperr.Validation("该用户名为系统保留，请更换")
 	}
 	return nil
 }
@@ -98,12 +111,6 @@ func ValidationMessage(details map[string]string) string {
 		return message
 	}
 	return "请求参数不符合要求"
-}
-
-// BootstrapRole 返回空库首个注册用户应写入的角色与超管标记：
-// role=admin 且 is_super_admin=true（users_super_admin_check 要求超管必须是 admin）。
-func BootstrapRole() (role string, isSuperAdmin bool) {
-	return RoleAdmin, true
 }
 
 // ValidateSuperAdminInvariant 校验超管不变式：超管必须是 admin 且不能是 AI。

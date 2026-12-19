@@ -80,7 +80,7 @@ func TestResponseDTOJSONKeys(t *testing.T) {
 		fields []string
 	}{
 		{"csrf", csrfResponse{CSRFToken: "t"}, []string{"csrf_token"}},
-		{"config", configResponse{RegistrationEnabled: true}, []string{"registration_enabled", "bootstrap_required"}},
+		{"config", configResponse{RegistrationEnabled: true}, []string{"registration_enabled"}},
 		{"login", loginResponse{CSRFToken: "t"}, []string{"user", "csrf_token"}},
 		{"me", meResponse{CSRFToken: "t"}, []string{"user", "csrf_token"}},
 		{"user", userEnvelope{}, []string{"user"}},

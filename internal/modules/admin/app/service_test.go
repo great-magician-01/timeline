@@ -45,6 +45,8 @@ type fakeAuth struct {
 	getUserCalls int
 	statusInput  *contracts.UserStatusInput
 	resetInput   *contracts.ResetPasswordInput
+	reviewInput  *contracts.UserReviewInput
+	reviewErr    error
 }
 
 func (f *fakeAuth) GetUser(_ context.Context, userID int64) (model.User, error) {
@@ -74,6 +76,31 @@ func (f *fakeAuth) SetUserStatus(_ context.Context, in contracts.UserStatusInput
 		TargetType: "user",
 		TargetID:   &targetID,
 		Detail:     map[string]any{"previous_status": updated.Status},
+		At:         in.At,
+	})
+}
+
+// ReviewRegistration 模拟 auth 端口：审核通过/拒绝并在同一事务内写唯一一条审计。
+func (f *fakeAuth) ReviewRegistration(_ context.Context, in contracts.UserReviewInput) (model.User, error) {
+	f.reviewInput = &in
+	if f.reviewErr != nil {
+		return model.User{}, f.reviewErr
+	}
+	updated := f.user
+	action := contracts.AuditActionUserReject
+	if in.Approve {
+		updated.Status = model.StatusActive
+		action = contracts.AuditActionUserApprove
+	} else {
+		updated.Status = model.StatusRejected
+	}
+	f.user = updated
+	targetID := in.TargetID
+	return updated, f.audit.Write(context.Background(), contracts.AuditEntry{
+		AdminID:    in.ActorID,
+		Action:     action,
+		TargetType: "user",
+		TargetID:   &targetID,
 		At:         in.At,
 	})
 }

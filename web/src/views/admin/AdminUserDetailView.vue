@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { grantAdmin, getUserDetail, resetUserPassword, revokeAdmin, suspendUser, unsuspendUser } from '../../api/admin'
+import { approveUser, grantAdmin, getUserDetail, rejectUser, resetUserPassword, revokeAdmin, suspendUser, unsuspendUser } from '../../api/admin'
 import { ApiError, errorMessage, fieldErrors } from '../../api/client'
 import type { AdminUserStats, CurrentUser } from '../../api/types'
 import AlertNote from '../../components/AlertNote.vue'
@@ -39,6 +39,14 @@ const STAT_FIELDS: { key: keyof AdminUserStats; label: string }[] = [
 ]
 
 const isSuspended = computed(() => user.value?.status === 'suspended' || user.value?.is_suspended === true)
+const isPending = computed(() => user.value?.status === 'pending')
+const isRejected = computed(() => user.value?.status === 'rejected')
+const statusLabel = computed(() => {
+  if (isSuspended.value) return '已停用'
+  if (isPending.value) return '待审核'
+  if (isRejected.value) return '已拒绝'
+  return '正常'
+})
 
 const isSelf = computed(() => !!user.value && !!authState.user && user.value.id === authState.user.id)
 const viewerIsSuperAdmin = computed(() => authState.user?.is_super_admin === true)
@@ -156,6 +164,50 @@ async function onUnsuspend(): Promise<void> {
     const data = await unsuspendUser(user.value.id)
     applyResult(data.user)
     actionNotice.value = '账号已恢复，该用户可以重新登录。'
+  } catch (error) {
+    actionError.value = errorMessage(error)
+  } finally {
+    actionSaving.value = false
+  }
+}
+
+// ---------- 注册审核（通过 / 拒绝） ----------
+async function onApprove(): Promise<void> {
+  if (!user.value) return
+  actionSaving.value = true
+  actionError.value = ''
+  actionNotice.value = ''
+  try {
+    const data = await approveUser(user.value.id)
+    applyResult(data.user)
+    actionNotice.value = '注册审核已通过，该账号已生效，可以登录。'
+    toast.success('注册审核已通过，该账号已生效。')
+  } catch (error) {
+    actionError.value = errorMessage(error)
+  } finally {
+    actionSaving.value = false
+  }
+}
+
+async function onReject(): Promise<void> {
+  const target = user.value
+  if (!target) return
+  const confirmed = await confirm({
+    title: '拒绝这个注册申请？',
+    description: '拒绝 @' + target.username + ' 的注册申请后，该账号无法登录，用户名与邮箱仍被占用。',
+    confirmText: '确认拒绝',
+    danger: true,
+    icon: 'ban',
+  })
+  if (!confirmed) return
+  actionSaving.value = true
+  actionError.value = ''
+  actionNotice.value = ''
+  try {
+    const data = await rejectUser(target.id)
+    applyResult(data.user)
+    actionNotice.value = '注册申请已拒绝，该账号无法登录。'
+    toast.success('注册申请已拒绝，该账号无法登录。')
   } catch (error) {
     actionError.value = errorMessage(error)
   } finally {
@@ -304,6 +356,8 @@ async function onRoleChange(): Promise<void> {
               <span v-if="user.is_super_admin" :class="[ui.badge, ui.badgeSuper]">超级管理员</span>
               <span v-else-if="user.role === 'admin'" :class="ui.badge">管理员</span>
               <span v-if="user.is_ai" :class="[ui.badge, ui.badgeAi]">AI</span>
+              <span v-if="isPending" :class="[ui.badge, ui.badgeWarning]">待审核</span>
+              <span v-if="isRejected" :class="[ui.badge, ui.badgeMuted]">已拒绝</span>
               <span v-if="isSuspended" :class="[ui.badge, ui.badgeDanger]">已停用</span>
             </p>
             <p :class="[ui.muted, 'm-0 mt-[2px]']">@{{ user.username }}</p>
@@ -320,7 +374,7 @@ async function onRoleChange(): Promise<void> {
           <dt :class="ui.infoTerm">角色</dt>
           <dd :class="ui.infoDetails">{{ roleLabel }}</dd>
           <dt :class="ui.infoTerm">状态</dt>
-          <dd :class="ui.infoDetails">{{ isSuspended ? '已停用' : '正常' }}</dd>
+          <dd :class="ui.infoDetails">{{ statusLabel }}</dd>
           <dt :class="ui.infoTerm">类型</dt>
           <dd :class="ui.infoDetails">{{ user.is_ai ? 'AI 用户' : '人类用户' }}</dd>
           <dt :class="ui.infoTerm">活跃会话</dt>
@@ -343,7 +397,30 @@ async function onRoleChange(): Promise<void> {
         </ul>
       </section>
 
-      <section :class="[ui.card, ui.cardPad]">
+      <section v-if="isPending || isRejected" :class="[ui.card, ui.cardPad]">
+        <h2 :class="ui.pageTitle">注册审核</h2>
+        <p v-if="isPending" :class="ui.pageDesc">该账号为待审核的注册申请；通过后即可登录，拒绝后该账号无法登录。</p>
+        <p v-else :class="ui.pageDesc">该注册申请已被拒绝，账号无法登录。</p>
+
+        <AlertNote v-if="superAdminProtected" kind="warning">该账号为超级管理员，普通管理员不能处置。</AlertNote>
+
+        <template v-else>
+          <AlertNote v-if="actionNotice" kind="success">{{ actionNotice }}</AlertNote>
+          <AlertNote v-if="actionError" kind="error">{{ actionError }}</AlertNote>
+
+          <div v-if="isPending" class="flex flex-wrap gap-2">
+            <button :class="[ui.button, ui.buttonPrimary]" type="button" :disabled="actionSaving" @click="onApprove">
+              <span v-if="actionSaving" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
+              {{ actionSaving ? '处理中…' : '通过审核' }}
+            </button>
+            <button :class="[ui.button, ui.buttonDanger]" type="button" :disabled="actionSaving" @click="onReject">
+              拒绝申请
+            </button>
+          </div>
+        </template>
+      </section>
+
+      <section v-if="!isPending && !isRejected" :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">角色与权限</h2>
         <p :class="ui.pageDesc">{{ roleDescription }}</p>
 
@@ -365,7 +442,7 @@ async function onRoleChange(): Promise<void> {
         <p v-else-if="roleActionHint" :class="[ui.muted, 'm-0 mt-[14px]']">{{ roleActionHint }}</p>
       </section>
 
-      <section :class="[ui.card, ui.cardPad]">
+      <section v-if="!isPending && !isRejected" :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">账号状态</h2>
         <p :class="ui.pageDesc">停用后该用户的所有会话立即失效；恢复后可以重新登录。</p>
 
@@ -388,7 +465,7 @@ async function onRoleChange(): Promise<void> {
         </template>
       </section>
 
-      <section :class="[ui.card, ui.cardPad]">
+      <section v-if="!isPending && !isRejected" :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">重置密码</h2>
         <p :class="ui.pageDesc">管理员直接设置新密码；重置后该用户的所有会话立即失效，旧密码不会回显。</p>
 

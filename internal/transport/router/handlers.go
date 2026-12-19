@@ -224,6 +224,8 @@ type AdminHandlers interface {
 	GetUser(c *gin.Context)
 	SuspendUser(c *gin.Context)
 	UnsuspendUser(c *gin.Context)
+	ApproveUser(c *gin.Context)
+	RejectUser(c *gin.Context)
 	ResetPassword(c *gin.Context)
 	ListPosts(c *gin.Context)
 	GetPost(c *gin.Context)

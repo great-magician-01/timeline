@@ -47,6 +47,16 @@ func PasswordMatches(hash, password string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 }
 
+// GenerateStrongPassword 生成强随机初始密码：24 字节（192 位）安全随机数的
+// base64url 无填充编码，共 32 个字符，满足 ValidatePassword 的长度约束。
+func GenerateStrongPassword() (string, error) {
+	buf := make([]byte, 24)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("生成安全随机数失败: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
 // RandomToken 生成 32 字节安全随机令牌（base64url 无填充），用于会话与 CSRF。
 func RandomToken() (string, error) {
 	buf := make([]byte, 32)

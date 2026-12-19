@@ -19,13 +19,13 @@ import (
 func newTestApp(t *testing.T, bootstrap BootstrapStatusFn, buf *bytes.Buffer) *App {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	return newApp(gin.New(), nil, db.NewReadiness(), clock.NewFake(), logger, bootstrap, nil)
+	return newApp(gin.New(), nil, db.NewReadiness(), clock.NewFake(), logger, bootstrap, nil, nil)
 }
 
 // TestNewAppDefaults 校验组合根的默认值与访问器：nil logger 回退默认、nil clock 回退系统时钟、
 // nil runner/readiness 不 panic。
 func TestNewAppDefaults(t *testing.T) {
-	app := newApp(nil, nil, nil, nil, nil, nil, nil)
+	app := newApp(nil, nil, nil, nil, nil, nil, nil, nil)
 	if app.Runner() != nil {
 		t.Fatal("runner 应为 nil")
 	}
@@ -62,7 +62,7 @@ func TestNewAppDefaults(t *testing.T) {
 // TestCloseCallsOnCloseOnce 校验 Close 只释放一次资源（重复调用不重复执行 onClose）。
 func TestCloseCallsOnCloseOnce(t *testing.T) {
 	calls := 0
-	app := newApp(nil, nil, nil, nil, nil, nil, func() { calls++ })
+	app := newApp(nil, nil, nil, nil, nil, nil, nil, func() { calls++ })
 	app.Close()
 	app.Close()
 	if calls != 1 {
@@ -73,7 +73,7 @@ func TestCloseCallsOnCloseOnce(t *testing.T) {
 // TestStartNilRunnerIsSafe 校验 Start 的幂等/空依赖保护：runner 为 nil 不启动后台任务，
 // 重复调用安全。
 func TestStartNilRunnerIsSafe(t *testing.T) {
-	app := newApp(nil, nil, nil, nil, nil, nil, nil)
+	app := newApp(nil, nil, nil, nil, nil, nil, nil, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	app.Start(ctx)
@@ -87,7 +87,7 @@ func TestStartNilRunnerIsSafe(t *testing.T) {
 // 与 Close() 共用同一个 Once，总共只执行一次。
 func TestStartClosesOnContextDone(t *testing.T) {
 	calls := 0
-	app := newApp(nil, nil, nil, nil, nil, nil, func() { calls++ })
+	app := newApp(nil, nil, nil, nil, nil, nil, nil, func() { calls++ })
 	ctx, cancel := context.WithCancel(context.Background())
 	app.Start(ctx)
 	cancel()
@@ -109,8 +109,8 @@ type fixedClock struct{ at time.Time }
 
 func (f fixedClock) Now() time.Time { return f.at }
 
-// TestBootstrapLogs 校验初始化状态日志的四个分支：
-// 读取失败告警、空库提示（首注册成为超管）、无超管告警、正常信息。
+// TestBootstrapLogs 校验初始化状态日志的分支：
+// 读取失败告警、无超管告警、正常信息。
 func TestBootstrapLogs(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -131,11 +131,11 @@ func TestBootstrapLogs(t *testing.T) {
 			want: "读取初始化状态失败",
 		},
 		{
-			name: "空库提示首个注册用户成为超管",
+			name: "空库无超管时告警",
 			status: func(context.Context) (int64, int64, error) {
 				return 0, 0, nil
 			},
-			want: "数据库尚无人类用户",
+			want: "当前没有超级管理员",
 		},
 		{
 			name: "无超管输出告警",
@@ -191,9 +191,42 @@ func TestBootstrapDoesNotPanicOnCanceledContext(t *testing.T) {
 	var buf bytes.Buffer
 	app := newTestApp(t, func(context.Context) (int64, int64, error) { return 0, 0, nil }, &buf)
 	app.Bootstrap(ctx)
-	if !strings.Contains(buf.String(), "数据库尚无人类用户") {
+	if !strings.Contains(buf.String(), "当前没有超级管理员") {
 		t.Fatalf("空库分支日志缺失: %s", buf.String())
 	}
+}
+
+// TestBootstrapEnsureAdminReport 校验启动初始化结果通过返回值交给入口输出，
+// 且日志中不包含随机密码明文（密码只允许走控制台直出，不进入日志文件）。
+func TestBootstrapEnsureAdminReport(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	app := newApp(gin.New(), nil, db.NewReadiness(), clock.NewFake(), logger,
+		func(context.Context) (int64, int64, error) { return 1, 1, nil },
+		func(context.Context) (AdminInit, error) {
+			return AdminInit{Created: true, Username: "admin", Password: "super-secret-password"}, nil
+		}, nil)
+	report := app.Bootstrap(context.Background())
+	if !report.Created || report.Username != "admin" || report.Password != "super-secret-password" {
+		t.Fatalf("Bootstrap 返回的初始化凭据不符: %+v", report)
+	}
+	if strings.Contains(buf.String(), "super-secret-password") {
+		t.Fatalf("Bootstrap 日志不得包含管理员密码: %s", buf.String())
+	}
+
+	t.Run("初始化失败记录错误日志并返回空报告", func(t *testing.T) {
+		buf.Reset()
+		failing := newApp(gin.New(), nil, db.NewReadiness(), clock.NewFake(), logger,
+			func(context.Context) (int64, int64, error) { return 0, 0, nil },
+			func(context.Context) (AdminInit, error) { return AdminInit{}, errors.New("初始化失败") }, nil)
+		report := failing.Bootstrap(context.Background())
+		if report.Created || report.Password != "" {
+			t.Fatalf("失败时不应返回凭据: %+v", report)
+		}
+		if !strings.Contains(buf.String(), "固定管理员账号初始化失败") {
+			t.Fatalf("应记录初始化失败日志: %s", buf.String())
+		}
+	})
 }
 
 // TestAccessors 校验组合根访问器返回构造时注入的同一对象。
@@ -201,7 +234,7 @@ func TestAccessors(t *testing.T) {
 	engine := gin.New()
 	readiness := db.NewReadiness()
 	clk := fixedClock{at: time.Date(2026, 10, 18, 12, 0, 0, 0, clock.AsiaShanghai)}
-	app := newApp(engine, nil, readiness, clk, nil, nil, nil)
+	app := newApp(engine, nil, readiness, clk, nil, nil, nil, nil)
 	if app.Engine() != engine || app.Handler() != engine {
 		t.Fatal("Engine/Handler 必须返回注入的引擎")
 	}

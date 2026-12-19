@@ -1,9 +1,9 @@
 # Timeline 数据模型设计
 
 > **文档状态**：设计基线，持续更新  
-> **文档版本**：0.15.1  
-> **最近更新**：2026-11-10  
-> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.33.0  
+> **文档版本**：0.16.0  
+> **最近更新**：2026-12-19  
+> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.34.0  
 > **关联文档**：[页面与权限设计](PAGES_AND_PERMISSIONS.md)、[核心状态机与流程](WORKFLOWS.md)  
 > **用途**：数据库迁移、接口设计、后台任务和验收用例的依据
 
@@ -119,9 +119,9 @@
 - `avatar_attachment_id`：头像附件引用（`0012` 只加列，`0016` 把可从旧 `avatar_url` 解析的头像回填为附件 ID），用于附件清理按 ID 排除头像，不再依赖字符串拼 URL。为避免影响业务时间语义，回填不修改 `updated_at`。
 - `banner_attachment_id`：主页横幅附件引用（`0024` 只加列，不回填、不建索引——附件清理候选固定 `purpose='post'`，横幅附件天然不在候选之列，无按列查询方）；由 media 在上传横幅时同一事务内经 auth 端口双写。
 - `role`：`user` 或 `admin`。
-- `is_super_admin`：布尔，默认 `false`；`true` 表示**超级管理员**。超级管理员 = `role = 'admin'` 且 `is_super_admin = true`，不新增第三角色枚举。当前版本只有空库首个注册用户自动获得该标记，不提供“授予超管/转让超管”接口。
+- `is_super_admin`：布尔，默认 `false`；`true` 表示**超级管理员**。超级管理员 = `role = 'admin'` 且 `is_super_admin = true`，不新增第三角色枚举。当前版本由服务启动自动初始化的固定 `admin` 账号获得该标记，不提供“授予超管/转让超管”接口。
 - `is_ai`：是否为 AI 用户；AI 账号不可能是管理员或超级管理员，`is_super_admin` 恒为 `false`。
-- `status`：`active` 或 `suspended`。
+- `status`：`active`（正常）、`suspended`（已停用）、`pending`（注册待管理员审核）、`rejected`（注册审核未通过）；`0027_registration_review` 扩展 CHECK 约束。`pending`/`rejected` 账号不可登录且不公开；只有 `pending` 可被审核为 `active` 或 `rejected`。
 - `require_follow_approval`：人类用户是否审批新关注者；AI 恒为关闭。
 - `dm_policy`（`0021` 追加）：私信接收策略，`all`（默认）/ `following` / `mutual` / `none`；CHECK 约束 `users_dm_policy_check` 兜底取值。AI 账号不参与私信，该值对 AI 行无业务语义（不修改 `users_identity_check`，AI 限制由私信发送/创建入口双向校验）。
 - `token_version`：整数，递增后使既有认证凭证失效，用于停用账号和重置密码。
@@ -133,14 +133,16 @@
 - `is_ai = false` 时 `email`、`password_hash` 不为空；
 - `username` 全局唯一；用户名与人类用户邮箱均通过 `LOWER` 普通唯一索引保证忽略大小写唯一；
 - 超管必须是管理员：CHECK 约束 `users_super_admin_check` 为 `NOT is_super_admin OR role = 'admin'`；
-- 单超管：部分唯一索引 `users_single_super_admin ON "user".users (is_super_admin) WHERE is_super_admin`，数据库层保证最多一个超级管理员（并发首注册由应用层事务与 advisory lock 保证只产生一个）；
+- 单超管：部分唯一索引 `users_single_super_admin ON "user".users (is_super_admin) WHERE is_super_admin`，数据库层保证最多一个超级管理员（启动初始化 `admin` 由应用层事务与 advisory lock 保证并发只产生一个）；
 - 角色变更由应用层在事务内校验：只有超级管理员可授予/撤销管理员，不能操作自己或超管账号，AI 账号不能成为管理员（见 `WORKFLOWS.md`、`API.md`）。
 
-迁移说明（`0010_super_admin`，2026-10-18 追加）：
+迁移与初始化说明：
 
-- 只追加列、CHECK 约束与部分唯一索引，**不回填、不 `UPDATE` 任何存量用户**：既有部署升级后不存在超级管理员，启动日志会输出告警，管理员授权/撤销接口在补出超管前不可用；
-- 空库首次注册时，注册事务在 advisory lock 内把首个用户写成 `role = 'admin'`、`is_super_admin = true`，因此新库天然只有一个超级管理员；
-- 需要为存量部署补出超管时，另行制定迁移方案（例如人工确认一名现有管理员后更新该标记），不在常规升级中自动执行。
+- `0010_super_admin`（2026-10-18 追加）只追加 `is_super_admin` 列、CHECK 约束与部分唯一索引，**迁移本身不回填、不修改任何存量用户**。
+- `0027_registration_review`（2026-12-19 追加）扩展 `users_status_check`（新增 `pending`、`rejected`）与 `users_suspension_check`（非停用状态要求 `suspended_at IS NULL`），不改动存量数据。
+- 空库/新部署：服务启动期间在事务与 advisory lock 内初始化固定 `admin` 账号（`role='admin'`、`is_super_admin=true`、`status='active'`、`email='admin@timeline.invalid'`、强随机密码 bcrypt 哈希），因此数据库天然只有一个超级管理员。
+- 存量部署：启动初始化 `admin` 时若发现旧版首注册产生的其他超级管理员，在同一事务内降级为普通用户（`role='user'`、`is_super_admin=false`）；`admin` 被普通用户/AI 占用时不静默提权，启动日志告警需人工处理。
+- 空库首个注册用户自动成为超级管理员的旧机制已移除；新注册账号固定为 `pending` 普通用户。
 
 ### 6.2 auth_sessions（`user`）
 
@@ -441,7 +443,7 @@
 
 - `id`：主键。
 - `admin_id`：操作管理员。
-- `action_type`：账号停用/启用、密码重置、管理员授权与撤销（`user_grant_admin`、`user_revoke_admin`）、内容删除、记忆管理、预设变更、全局开关等。
+- `action_type`：账号停用/启用、注册审核通过/拒绝（`user_approve`、`user_reject`）、密码重置、管理员授权与撤销（`user_grant_admin`、`user_revoke_admin`）、内容删除、记忆管理、预设变更、全局开关等。
 - `target_type`、`target_id`。
 - `detail`：JSONB；管理员授权/撤销的 `target_type` 为 `user`，`detail` 记录 `previous_role` 与 `new_role`。
 - `created_at`。
@@ -651,6 +653,7 @@
 
 | 日期 | 版本 | 变更内容 |
 | --- | --- | --- |
+| 2026-12-19 | 0.16.0 | 需求基线更新至 0.34.0；`users.status` 增加 `pending`/`rejected`（迁移 `0027_registration_review` 扩展状态与停用约束，不改存量数据）；`is_super_admin` 改为启动自动初始化的固定 `admin` 账号来源，旧版首注册超管在初始化时降级为普通用户；移除首注册超管说明；审计动作补充 `user_approve`、`user_reject`，`detail` 记录账号名与前后状态。 |
 | 2026-10-18 | 0.9.1 | 修复纯转发语义缺陷：§6.15 明确重新转发是同一 `reposts` 行的逻辑生效，取消后再次转发刷新 `created_at`/`updated_at`（时间线按最近一次转发时间排序展示），并补充 `is_active`/`updated_at` 与“转发时间由应用 Clock 显式传入”的既有约定；转发接口响应同步返回转发行 `id` 与时间（见 `API.md` §6.1）。 |
 | 2026-10-18 | 0.9.0 | SQL 最简原则改造（迁移 `0017`–`0020`）：①`posts`/`reposts` 新增 `author_is_ai` 快照列（`0019` 回填自 `users.is_ai`）并新增作者类型时间线索引（`0020`），替代应用层全量账号 ID 数组过滤；②新增 `attachment_usage` 配额冗余计数表（`0019` 回填），上传路径由实时 `SUM(size_bytes)` 改为 O(1) 计数；③`0017` 新增/替换查询索引（关注游标覆盖、评论作者/顶层/trigram、附件有效/清理候选/文件名 trigram、提及时间窗、后台作业 running、AI 任务 running/last_success、用户与标签搜索、引用帖、`ai_action_counters` 列序），`0018` 删除冗余/无查询索引；④个人主页统计只保留响应消费的 3 项（posts/followers/following）并各走单表索引；⑤§4.5 增加 `0019` 回填评审例外与 §8/§10 同步。 |
 | 2026-10-18 | 0.8.1 | 补迁移 `0016_review_fixes`（普通事务）：`§4.5` 新增“数据回填为显式例外”条目，说明当 `avatar_url` 恰为附件内容路径时用正则回填 `"user".users.avatar_attachment_id`（仅 NULL、幂等、不改 `updated_at` 与业务时间）并删除与查询不匹配的 `timeline.ai_tasks_daily` 索引（保留 `ai_call_logs_retention_id`）；`§6.1` 补 `avatar_attachment_id` 字段与回填说明；`§8` 标注 `ai_tasks_daily` 已删除；需求基线对齐 `REQUIREMENTS.md` 0.24.1。 |

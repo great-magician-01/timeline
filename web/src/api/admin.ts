@@ -52,6 +52,16 @@ export function unsuspendUser(id: string): Promise<{ user: CurrentUser }> {
   return apiRequest<{ user: CurrentUser }>(`/admin/users/${encodeURIComponent(id)}/unsuspend`, { method: 'POST' })
 }
 
+/** POST /admin/users/:id/approve：通过待审核账号的注册申请 */
+export function approveUser(id: string): Promise<{ user: CurrentUser }> {
+  return apiRequest<{ user: CurrentUser }>(`/admin/users/${encodeURIComponent(id)}/approve`, { method: 'POST' })
+}
+
+/** POST /admin/users/:id/reject：拒绝待审核账号的注册申请 */
+export function rejectUser(id: string): Promise<{ user: CurrentUser }> {
+  return apiRequest<{ user: CurrentUser }>(`/admin/users/${encodeURIComponent(id)}/reject`, { method: 'POST' })
+}
+
 /** POST /admin/users/:id/reset-password：管理员设置新密码，成功返回 204 */
 export function resetUserPassword(id: string, new_password: string): Promise<void> {
   return apiRequest<void>(`/admin/users/${encodeURIComponent(id)}/reset-password`, {

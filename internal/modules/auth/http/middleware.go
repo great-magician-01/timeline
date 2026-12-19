@@ -103,7 +103,8 @@ func (h *Handler) RequireLogin(c *gin.Context) {
 		}
 		httpx.Error(c, stdhttp.StatusForbidden, "account_suspended", "账号已停用，不能执行此操作")
 	case domain.SessionNotFound, domain.SessionRevoked, domain.SessionExpired,
-		domain.SessionVersionMismatch, domain.SessionAIAccount:
+		domain.SessionVersionMismatch, domain.SessionAIAccount,
+		domain.SessionPending, domain.SessionRejected:
 		h.clearSessionCookie(c)
 		httpx.Error(c, stdhttp.StatusUnauthorized, "unauthenticated", "会话已失效，请重新登录")
 	default:

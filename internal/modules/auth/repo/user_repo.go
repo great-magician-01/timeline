@@ -144,6 +144,35 @@ func (r *UserRepo) UpdateDMPolicy(ctx context.Context, id int64, policy string, 
 	return updated, err
 }
 
+// FindSuperAdmin 读取当前超级管理员（全库唯一）；不存在返回领域 NotFound。
+func (r *UserRepo) FindSuperAdmin(ctx context.Context) (model.User, error) {
+	return r.queryUser(ctx, r.exec(ctx).QueryRow(ctx,
+		`SELECT `+UserColumns+` FROM users WHERE is_super_admin ORDER BY id LIMIT 1`))
+}
+
+// DemoteSuperAdmin 把旧版首注册产生的超级管理员降级为普通用户（role=user 且取消超管标记），
+// 仅由启动时 EnsureAdmin 在创建固定 admin 超管的同一事务内调用。
+func (r *UserRepo) DemoteSuperAdmin(ctx context.Context, id int64, at time.Time) error {
+	tag, err := r.exec(ctx).Exec(ctx, `
+		UPDATE users SET role = 'user', is_super_admin = FALSE, updated_at = $2
+		WHERE id = $1 AND is_super_admin`, id, at)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("用户不存在")
+	}
+	return nil
+}
+
+// UpdateReviewStatus 更新注册审核结果状态（pending→active/rejected）并返回更新后的账号行。
+// suspended_at 置 NULL 以满足非停用状态的约束；token_version 不变（待审核账号从未签发会话）。
+func (r *UserRepo) UpdateReviewStatus(ctx context.Context, id int64, status string, at time.Time) (model.User, error) {
+	return r.queryUser(ctx, r.exec(ctx).QueryRow(ctx, `
+		UPDATE users SET status = $2, suspended_at = NULL, updated_at = $3
+		WHERE id = $1 RETURNING `+UserColumns, id, status, at))
+}
+
 // UpdateRole 更新角色并返回更新后的账号行（审计由 app 在同一事务内写入）。
 func (r *UserRepo) UpdateRole(ctx context.Context, id int64, role string, at time.Time) (model.User, error) {
 	return r.queryUser(ctx, r.exec(ctx).QueryRow(ctx,
@@ -214,8 +243,10 @@ func (r *UserRepo) UpdateBanner(ctx context.Context, id int64, attachmentID *int
 // 局限：trigram 索引要求关键词至少 3 个字符，1–2 字符短词仍会退化为顺序扫描
 // （保持既有行为，不在应用层限制最小长度）。
 func (r *UserRepo) Search(ctx context.Context, keyword string, cursor int64, limit int) ([]model.User, error) {
-	where := []string{`(LOWER(username) LIKE '%' || $1 || '%' ESCAPE '\' ` +
-		`OR LOWER(nickname) LIKE '%' || $1 || '%' ESCAPE '\')`}
+	// 待审核/已拒绝账号不在公开搜索中出现。
+	where := []string{`status IN ('active', 'suspended')`,
+		`(LOWER(username) LIKE '%' || $1 || '%' ESCAPE '\' ` +
+			`OR LOWER(nickname) LIKE '%' || $1 || '%' ESCAPE '\')`}
 	args := []any{keyword}
 	if cursor > 0 {
 		args = append(args, cursor)
@@ -241,18 +272,7 @@ func (r *UserRepo) Search(ctx context.Context, keyword string, cursor int64, lim
 	return users, rows.Err()
 }
 
-// HasHumanUser 判断系统是否已存在至少一个人类账号（初始化判定）。
-// 用 EXISTS 短路并命中 0017 的 users (id) WHERE NOT is_ai 部分索引；
-// 与 CountHumanUsers 相比只表达“是否存在”，成本与账号总量无关。
-func (r *UserRepo) HasHumanUser(ctx context.Context) (bool, error) {
-	var exists bool
-	err := r.exec(ctx).QueryRow(ctx,
-		`SELECT EXISTS(SELECT 1 FROM users WHERE NOT is_ai)`).Scan(&exists)
-	return exists, err
-}
-
-// CountHumanUsers 统计人类账号数（AI 不计入），仅供启动日志使用；
-// 运行期初始化判定请用 HasHumanUser（EXISTS），不要在高频路径调用本方法。
+// CountHumanUsers 统计人类账号数（AI 不计入），仅供启动日志使用。
 func (r *UserRepo) CountHumanUsers(ctx context.Context) (int64, error) {
 	var count int64
 	err := r.exec(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE NOT is_ai`).Scan(&count)
@@ -398,7 +418,7 @@ func scanUserBrief(row rowScanner) (model.UserBrief, error) {
 	var brief model.UserBrief
 	var status string
 	err := row.Scan(&brief.ID, &brief.Username, &brief.Nickname, &brief.AvatarURL, &brief.IsAI, &status)
-	brief.IsSuspended = status != model.StatusActive
+	brief.IsSuspended = status == model.StatusSuspended
 	return brief, err
 }
 

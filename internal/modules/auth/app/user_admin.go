@@ -22,11 +22,21 @@ func (s *Service) GetUser(ctx context.Context, userID int64) (model.User, error)
 }
 
 // GetUserByUsername 按用户名读取账号行；不存在返回领域 NotFound。
+// 待审核/已拒绝账号尚未生效：按用户名对外一律按不存在处理（404），
+// 使公开子路由（主页帖子/粉丝/关注/公开网盘等）与公开主页保持一致；
+// 按 ID 的内部读取（GetUser）不受影响。
 func (s *Service) GetUserByUsername(ctx context.Context, username string) (model.User, error) {
 	if s.users == nil {
 		return model.User{}, apperr.Internal("auth 账号仓储未初始化")
 	}
-	return s.users.ByUsername(ctx, username)
+	user, err := s.users.ByUsername(ctx, username)
+	if err != nil {
+		return model.User{}, err
+	}
+	if user.IsPending() || user.IsRejected() {
+		return model.User{}, apperr.NotFound("用户不存在")
+	}
+	return user, nil
 }
 
 // GetUsers 批量读取账号行，返回 id → User；缺失 ID 不在 map 中。
@@ -246,6 +256,9 @@ func (s *Service) SetUserStatus(ctx context.Context, in contracts.UserStatusInpu
 		if in.Suspend && target.ID == actor.ID {
 			return apperr.Validation("不能停用自己的管理员账号")
 		}
+		if target.IsPending() || target.IsRejected() {
+			return apperr.Validation("待审核或已拒绝账号不能停用或启用，请先完成注册审核")
+		}
 
 		desiredStatus := domain.StatusActive
 		action := contracts.AuditActionUserUnsuspend
@@ -283,6 +296,65 @@ func (s *Service) SetUserStatus(ctx context.Context, in contracts.UserStatusInpu
 				Detail: detail, At: in.At,
 			}); err != nil {
 				return internal(err, "写入账号状态审计失败")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return model.User{}, err
+	}
+	return updated, nil
+}
+
+// ReviewRegistration 审核注册申请：仅允许 pending 账号，Approve=true 通过为 active，
+// false 拒绝为 rejected；操作者权限复核、状态变更与审计在同一事务内完成。
+func (s *Service) ReviewRegistration(ctx context.Context, in contracts.UserReviewInput) (model.User, error) {
+	if err := s.requireRepos(); err != nil {
+		return model.User{}, err
+	}
+	if s.tx == nil {
+		return model.User{}, apperr.Internal("auth 事务管理器未初始化")
+	}
+	var updated model.User
+	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		target, err := s.users.ByIDForUpdate(txCtx, in.TargetID)
+		if err != nil {
+			return err
+		}
+		actor, err := s.users.ByID(txCtx, in.ActorID)
+		if err != nil {
+			if isNotFound(err) {
+				return apperr.Forbidden("需要管理员权限")
+			}
+			return internal(err, "复核操作者权限失败")
+		}
+		if err := domain.CanModerateUser(model.ViewerFrom(actor), target); err != nil {
+			return err
+		}
+		if target.IsAI {
+			return apperr.Validation("AI 账号不参与注册审核")
+		}
+		if !target.IsPending() {
+			return apperr.Conflict("invalid_state", "该账号不在待审核状态")
+		}
+		desiredStatus := model.StatusRejected
+		action := contracts.AuditActionUserReject
+		if in.Approve {
+			desiredStatus = model.StatusActive
+			action = contracts.AuditActionUserApprove
+		}
+		updated, err = s.users.UpdateReviewStatus(txCtx, target.ID, desiredStatus, in.At)
+		if err != nil {
+			return internal(err, "更新注册审核状态失败")
+		}
+		if s.audit != nil {
+			targetID := target.ID
+			if err := s.audit.Write(txCtx, contracts.AuditEntry{
+				AdminID: actor.ID, Action: action, TargetType: "user", TargetID: &targetID,
+				Detail: map[string]any{"username": target.Username, "previous_status": target.Status, "status": desiredStatus},
+				At:     in.At,
+			}); err != nil {
+				return internal(err, "写入注册审核审计失败")
 			}
 		}
 		return nil

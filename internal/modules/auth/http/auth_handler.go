@@ -25,8 +25,8 @@ func (h *Handler) CSRF(c *gin.Context) {
 	c.JSON(stdhttp.StatusOK, csrfResponse{CSRFToken: token})
 }
 
-// Config 处理 GET /api/v1/auth/config（公开接口）：返回注册开关与初始化状态，
-// 供前端在注册关闭时隐藏入口，并在空库时提示首个注册账号将成为超级管理员。
+// Config 处理 GET /api/v1/auth/config（公开接口）：返回注册开关，
+// 供前端在注册关闭时隐藏入口。
 func (h *Handler) Config(c *gin.Context) {
 	result, err := h.svc.Config(c.Request.Context())
 	if err != nil {
@@ -35,7 +35,6 @@ func (h *Handler) Config(c *gin.Context) {
 	}
 	c.JSON(stdhttp.StatusOK, configResponse{
 		RegistrationEnabled: result.RegistrationEnabled,
-		BootstrapRequired:   result.BootstrapRequired,
 	})
 }
 

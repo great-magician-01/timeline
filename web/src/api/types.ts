@@ -21,7 +21,8 @@ export interface CurrentUser extends PublicUser {
   role: 'user' | 'admin'
   /** 超级管理员标记（后端只在私有用户对象中返回，false 时省略）；超管 = role='admin' + 该标记 */
   is_super_admin?: boolean
-  status: 'active' | 'suspended'
+  /** pending=待管理员审核，rejected=审核未通过（两者均不能登录） */
+  status: 'active' | 'suspended' | 'pending' | 'rejected'
   require_follow_approval: boolean
   updated_at: string
 }
@@ -36,7 +37,7 @@ export interface CursorPage<T> {
 /** 管理端用户列表筛选参数 */
 export interface UserListParams {
   q?: string
-  status?: 'active' | 'suspended'
+  status?: 'active' | 'suspended' | 'pending' | 'rejected'
   is_ai?: boolean
   cursor?: string
   limit?: number

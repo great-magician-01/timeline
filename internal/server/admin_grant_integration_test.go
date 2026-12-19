@@ -66,6 +66,13 @@ func TestAdminGrantIntegration(t *testing.T) {
 		t.Fatalf("普通注册账号响应不应包含 is_super_admin: %s", raw)
 	}
 	targetID := testkit.MustString(t, targetUser, "id")
+	// 注册后账号为待审核，先由超管通过注册审核再登录。
+	status, _, payload, raw = superAdmin.Call(http.MethodPost,
+		"/api/v1/admin/users/"+targetID+"/approve", true, nil)
+	testkit.ExpectStatus(t, status, http.StatusOK, raw)
+	if approved := testkit.MustUser(t, payload); approved["status"] != model.StatusActive {
+		t.Fatalf("审核通过后状态应为 active，实际 %v: %s", approved["status"], raw)
+	}
 	target.LoginAndSetCSRF(targetName, testkit.DefaultUserPassword)
 
 	// 基线：普通用户不能访问管理接口。
@@ -207,6 +214,11 @@ func TestAdminGrantIntegration(t *testing.T) {
 		"grant-disabled-"+suffix+"@example.com", testkit.DefaultUserPassword)
 	testkit.ExpectStatus(t, status, http.StatusCreated, raw)
 	disabledID := testkit.MustString(t, testkit.MustUser(t, payload), "id")
+
+	// 新注册账号为待审核状态，先通过审核才能进入停用/启用流转。
+	status, _, _, raw = superAdmin.Call(http.MethodPost,
+		"/api/v1/admin/users/"+disabledID+"/approve", true, nil)
+	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 
 	status, _, _, raw = superAdmin.Call(http.MethodPost,
 		"/api/v1/admin/users/"+disabledID+"/suspend", true, nil)

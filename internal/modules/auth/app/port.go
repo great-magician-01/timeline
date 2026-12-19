@@ -21,15 +21,18 @@ type UserRepo interface {
 	UpdateDMPolicy(ctx context.Context, id int64, policy string, at time.Time) (string, error)
 	UpdateRole(ctx context.Context, id int64, role string, at time.Time) (model.User, error)
 	UpdateStatus(ctx context.Context, id int64, status string, suspendedAt *time.Time, tokenVersion int64, at time.Time) (model.User, error)
+	UpdateReviewStatus(ctx context.Context, id int64, status string, at time.Time) (model.User, error)
 	UpdatePassword(ctx context.Context, id int64, passwordHash string, tokenVersion int64, at time.Time) error
 	UpdateAvatar(ctx context.Context, id int64, attachmentID *int64, avatarURL string, at time.Time) error
 	UpdateBanner(ctx context.Context, id int64, attachmentID *int64, bannerURL string, at time.Time) error
 	Search(ctx context.Context, keyword string, cursor int64, limit int) ([]model.User, error)
-	// HasHumanUser 用 EXISTS 判断是否已有至少一个人类账号（初始化判定）。
-	HasHumanUser(ctx context.Context) (bool, error)
-	// CountHumanUsers 统计人类账号数；仅启动日志使用，运行期初始化判定用 HasHumanUser。
+	// CountHumanUsers 统计人类账号数；仅启动日志使用。
 	CountHumanUsers(ctx context.Context) (int64, error)
 	CountSuperAdmins(ctx context.Context) (int64, error)
+	// FindSuperAdmin 读取当前超级管理员（全库唯一）；不存在返回领域 NotFound。
+	FindSuperAdmin(ctx context.Context) (model.User, error)
+	// DemoteSuperAdmin 把旧版首注册产生的超级管理员降级为普通用户。
+	DemoteSuperAdmin(ctx context.Context, id int64, at time.Time) error
 	GetUsers(ctx context.Context, ids []int64) (map[int64]model.User, error)
 	GetUserBriefs(ctx context.Context, ids []int64) (map[int64]model.UserBrief, error)
 	FindActiveUsersByUsernames(ctx context.Context, usernames []string) ([]model.UserBrief, error)
@@ -47,7 +50,7 @@ type SessionRepo interface {
 	UpdateTokenVersion(ctx context.Context, sessionID, tokenVersion int64) error
 }
 
-// BootstrapLocker 提供首注册初始化的 advisory lock（实现：repo.LockRepo）。
+// BootstrapLocker 提供启动初始化（创建固定 admin 账号）的 advisory lock（实现：repo.LockRepo）。
 type BootstrapLocker interface {
 	AcquireBootstrapLock(ctx context.Context) error
 }

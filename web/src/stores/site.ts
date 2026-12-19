@@ -5,17 +5,14 @@ import { getAuthConfig } from '../api/auth'
 
 export const siteState = reactive<{
   registrationEnabled: boolean
-  /** 系统尚无人类用户（未初始化）：首个注册账号将自动成为超级管理员 */
-  bootstrapRequired: boolean
   ready: boolean
 }>({
   registrationEnabled: true,
-  bootstrapRequired: false,
   ready: false,
 })
 
-/** 注册入口是否可用：注册开关打开，或空库初始化例外（首个注册者将成为超管） */
-export const registrationOpen = computed(() => siteState.registrationEnabled || siteState.bootstrapRequired)
+/** 注册入口是否可用：由后端注册开关决定 */
+export const registrationOpen = computed(() => siteState.registrationEnabled)
 
 let configPromise: Promise<void> | null = null
 
@@ -26,7 +23,6 @@ export function loadSiteConfig(): Promise<void> {
     try {
       const data = await getAuthConfig()
       siteState.registrationEnabled = data.registration_enabled
-      siteState.bootstrapRequired = data.bootstrap_required
     } catch {
       // 公开配置读取失败不阻塞页面；注册提交时后端仍会拒绝
     } finally {

@@ -152,7 +152,10 @@ func run() int {
 		// 完整 handler 已接管后再标记就绪：此前 /api 一律 503，就绪后未知路径才 404。
 		readiness.MarkMigrationsDone()
 		instance.Start(ctx)
-		instance.Bootstrap(ctx)
+		report := instance.Bootstrap(ctx)
+		if report.Created {
+			printAdminCredentials(report.Username, report.Password)
+		}
 		mainLog.Info("数据库与迁移就绪，/readyz 可返回 200")
 	}()
 
@@ -179,6 +182,17 @@ func run() int {
 	}
 	mainLog.Info("已退出")
 	return 0
+}
+
+// printAdminCredentials 把首次自动初始化的管理员账号与随机密码直接写到标准输出。
+// 该输出不经过 slog，因此不会写入日志文件；密码只在首次创建时显示一次。
+func printAdminCredentials(username, password string) {
+	fmt.Fprintf(os.Stdout, "\n============================================================\n"+
+		"已自动初始化超级管理员账号（密码只显示一次，不写入日志文件）\n"+
+		"用户名: %s\n"+
+		"密码:   %s\n"+
+		"请登录后立即修改密码（设置 → 账号与安全）。\n"+
+		"============================================================\n\n", username, password)
 }
 
 // runCommand 提供部署文档约定的手动迁移命令。

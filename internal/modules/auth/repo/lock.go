@@ -8,8 +8,8 @@ import (
 	"github.com/great-magician-01/timeline/internal/platform/db"
 )
 
-// BootstrapLockKey 取 "timeline" 的 ASCII 字节作为首注册初始化锁标识；
-// 首个注册用户判定与 INSERT 在同一事务内持锁，保证并发注册只产生一个超级管理员。
+// BootstrapLockKey 取 "timeline" 的 ASCII 字节作为启动初始化锁标识；
+// EnsureAdmin 在事务内持锁复核 admin 是否存在并创建，保证并发启动只产生一个固定超管。
 const BootstrapLockKey int64 = 0x74696D656C696E61
 
 // LockRepo 提供注册初始化所需的 advisory lock。

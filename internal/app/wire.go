@@ -334,5 +334,18 @@ func New(cfg *config.Config, log *slog.Logger, readiness *db.Readiness, ids IDGe
 				return 0, 0, err
 			}
 			return status.HumanUsers, status.SuperAdmins, nil
-		}, func() { notifyBroker.Close() }), nil
+		},
+		func(ctx context.Context) (AdminInit, error) {
+			result, err := authApp.EnsureAdmin(ctx)
+			if err != nil {
+				return AdminInit{}, err
+			}
+			return AdminInit{
+				Created:         result.Created,
+				Username:        result.Username,
+				Password:        result.Password,
+				DemotedUsername: result.DemotedUsername,
+			}, nil
+		},
+		func() { notifyBroker.Close() }), nil
 }

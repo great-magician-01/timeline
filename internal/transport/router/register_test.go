@@ -167,6 +167,8 @@ func (stubHandler) ListUsers(c *gin.Context)                { c.Header("X-Handle
 func (stubHandler) GetUser(c *gin.Context)                  { c.Header("X-Handler", "reached") }
 func (stubHandler) SuspendUser(c *gin.Context)              { c.Header("X-Handler", "reached") }
 func (stubHandler) UnsuspendUser(c *gin.Context)            { c.Header("X-Handler", "reached") }
+func (stubHandler) ApproveUser(c *gin.Context)              { c.Header("X-Handler", "reached") }
+func (stubHandler) RejectUser(c *gin.Context)               { c.Header("X-Handler", "reached") }
 func (stubHandler) ResetPassword(c *gin.Context)            { c.Header("X-Handler", "reached") }
 func (stubHandler) ListPosts(c *gin.Context)                { c.Header("X-Handler", "reached") }
 func (stubHandler) ListAttachments(c *gin.Context)          { c.Header("X-Handler", "reached") }

@@ -44,6 +44,16 @@ type ResetPasswordInput struct {
 	At          time.Time
 }
 
+// UserReviewInput 管理员审核注册申请：Approve=true 通过（pending→active），
+// false 拒绝（pending→rejected）；状态校验与审计由 auth 在同一事务内完成。
+// 消费者：admin。
+type UserReviewInput struct {
+	ActorID  int64
+	TargetID int64
+	Approve  bool
+	At       time.Time
+}
+
 // AdminRoleInput 授权/撤销管理员；超级管理员保护等不变式由 auth 领域实现。
 // 消费者：admin（若授权接口继续由 admin 路由承载；目标设计中接口在 auth/http）。
 type AdminRoleInput struct {
@@ -61,7 +71,7 @@ type AdminRoleInput struct {
 type UserReader interface {
 	// GetUser 按 ID 读取完整账号行（含 is_ai/status/role/超管标记）；不存在返回领域 NotFound。
 	GetUser(ctx context.Context, userID int64) (model.User, error)
-	// GetUserByUsername 按用户名读取账号行；不存在返回领域 NotFound。
+	// GetUserByUsername 按用户名读取对外可见账号行；pending/rejected 与不存在均返回领域 NotFound。
 	GetUserByUsername(ctx context.Context, username string) (model.User, error)
 	// GetUsers 批量读取账号行，返回 id → User；缺失 ID 不在 map 中。
 	GetUsers(ctx context.Context, userIDs []int64) (map[int64]model.User, error)
@@ -119,6 +129,8 @@ type UserWriter interface {
 	ResetPassword(ctx context.Context, in ResetPasswordInput) error
 	// ChangeAdminRole 授予/撤销管理员，返回更新后的账号行；幂等场景不写审计。
 	ChangeAdminRole(ctx context.Context, in AdminRoleInput) (model.User, error)
+	// ReviewRegistration 审核注册申请（仅 pending 账号）；通过后账号生效，拒绝后不可登录。
+	ReviewRegistration(ctx context.Context, in UserReviewInput) (model.User, error)
 }
 
 // AuthService 是 auth 模块对外的完整发布接口（UserReader + UserWriter）。

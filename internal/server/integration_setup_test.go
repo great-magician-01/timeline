@@ -40,6 +40,7 @@ func setupIntegrationServer(t *testing.T) (*pgxpool.Pool, *testkit.Server, strin
 	t.Helper()
 	srv := testkit.NewIntegrationServer(t)
 	sharedIntegrationBaseURL = srv.BaseURL
+	sharedIntegrationPool = srv.Pool
 	return srv.Pool, srv, srv.BaseURL
 }
 
@@ -50,11 +51,16 @@ func newIntegrationClient(t *testing.T, base string) *integrationClient {
 	if base == "" {
 		base = sharedIntegrationBaseURL
 	}
-	return testkit.NewClient(t, base)
+	client := testkit.NewClient(t, base)
+	client.EnableAutoApprove(sharedIntegrationPool)
+	return client
 }
 
 // sharedIntegrationBaseURL 由 setupIntegrationServer 记录，供未显式传 base 的用例使用。
 var sharedIntegrationBaseURL string
+
+// sharedIntegrationPool 由 setupIntegrationServer 记录，供旧测试客户端自动通过注册审核。
+var sharedIntegrationPool *pgxpool.Pool
 
 // newIntegrationClientFor 创建绑定到给定服务的客户端（新测试推荐用法）。
 func newIntegrationClientFor(t *testing.T, srv *testkit.Server) *integrationClient {

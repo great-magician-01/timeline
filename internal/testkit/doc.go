@@ -7,6 +7,6 @@
 //   - 集成测试默认跳过，只有 TIMELINE_INTEGRATION=1 时才连接开发实例中的
 //     timeline_test / user_test 隔离 schema；
 //   - 共享测试 schema 不做物理删除，账号等数据按“缺失则创建、存在则修复”幂等准备；
-//   - 一次性 schema（首注册引导等需要空库的用例）由 IsolatedEnvOptions 创建，
+//   - 一次性 schema（管理员初始化/注册审核等需要空库的用例）由 IsolatedEnvOptions 创建，
 //     cleanup 时只 DROP 本测试自建的 schema。
 package testkit

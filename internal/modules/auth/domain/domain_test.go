@@ -99,6 +99,26 @@ func TestValidateSessionMatrix(t *testing.T) {
 			u.Status = model.StatusSuspended
 			return u
 		}(), baseSession, SessionSuspended},
+		{"待审核账号", func() model.User {
+			u := baseUser
+			u.Status = model.StatusPending
+			return u
+		}(), baseSession, SessionPending},
+		{"已拒绝账号", func() model.User {
+			u := baseUser
+			u.Status = model.StatusRejected
+			return u
+		}(), baseSession, SessionRejected},
+		{"待审核且会话已吊销时待审核优先", func() model.User {
+			u := baseUser
+			u.Status = model.StatusPending
+			return u
+		}(), func() model.Session {
+			s := baseSession
+			revokedAt := now.Add(-time.Minute)
+			s.RevokedAt = &revokedAt
+			return s
+		}(), SessionPending},
 		{"停用且会话已吊销时停用优先", func() model.User {
 			u := baseUser
 			u.Status = model.StatusSuspended
@@ -142,9 +162,11 @@ func TestValidateSessionMatrix(t *testing.T) {
 }
 
 func TestSuperAdminInvariants(t *testing.T) {
-	role, super := BootstrapRole()
-	if role != RoleAdmin || !super {
-		t.Fatalf("首注册角色=%q super=%v", role, super)
+	if !IsReservedUsername("admin") || !IsReservedUsername(" ADMIN ") {
+		t.Fatal("admin 用户名应大小写不敏感地保留")
+	}
+	if IsReservedUsername("admin_user") {
+		t.Fatal("仅精确 admin 用户名保留")
 	}
 	if err := ValidateSuperAdminInvariant(RoleAdmin, true, false); err != nil {
 		t.Fatalf("合法超管不应报错: %v", err)
@@ -154,6 +176,26 @@ func TestSuperAdminInvariants(t *testing.T) {
 	}
 	if err := ValidateSuperAdminInvariant(RoleAdmin, true, true); err == nil {
 		t.Fatal("AI 不能是超管")
+	}
+}
+
+func TestGenerateStrongPassword(t *testing.T) {
+	first, err := GenerateStrongPassword()
+	if err != nil {
+		t.Fatalf("GenerateStrongPassword: %v", err)
+	}
+	if err := ValidatePassword(first); err != nil {
+		t.Fatalf("生成的初始密码应满足密码策略: %v", err)
+	}
+	second, err := GenerateStrongPassword()
+	if err != nil {
+		t.Fatalf("GenerateStrongPassword: %v", err)
+	}
+	if first == second {
+		t.Fatal("两次生成的初始密码不应相同")
+	}
+	if len(first) != 32 {
+		t.Fatalf("初始密码长度 = %d，期望 32", len(first))
 	}
 }
 

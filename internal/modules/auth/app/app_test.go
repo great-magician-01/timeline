@@ -12,17 +12,20 @@ import (
 	"github.com/great-magician-01/timeline/internal/shared/model"
 )
 
-func TestRegisterFirstUserBecomesSuperAdminEvenWhenRegistrationClosed(t *testing.T) {
-	svc, users, _, _, _ := newTestService(t, false)
+func TestRegisterCreatesPendingUser(t *testing.T) {
+	svc, users, _, _, _ := newTestService(t, true)
 
 	created, err := svc.Register(context.Background(), RegisterInput{
-		Username: "admin_user", Email: "admin@example.com", Password: "password123", IP: "203.0.113.1",
+		Username: "normal_user", Email: "normal@example.com", Password: "password123", IP: "203.0.113.1",
 	})
 	if err != nil {
-		t.Fatalf("空库首注册应成功: %v", err)
+		t.Fatalf("开放注册应成功: %v", err)
 	}
-	if created.Role != model.RoleAdmin || !created.IsSuperAdmin {
-		t.Fatalf("首注册应为超管: role=%q super=%v", created.Role, created.IsSuperAdmin)
+	if created.Role != model.RoleUser || created.IsSuperAdmin {
+		t.Fatalf("注册账号必须是普通用户且非超管: %+v", created)
+	}
+	if created.Status != model.StatusPending {
+		t.Fatalf("注册后状态应为 pending，实际 %q", created.Status)
 	}
 	if len(users.users) != 1 {
 		t.Fatalf("用户数=%d", len(users.users))
@@ -36,26 +39,25 @@ func TestRegisterFirstUserBecomesSuperAdminEvenWhenRegistrationClosed(t *testing
 	}
 }
 
-func TestRegisterNormalUserAndRejectClosedRegistration(t *testing.T) {
-	svc, users, _, _, _ := newTestService(t, true)
-	mustCreateUser(t, users, model.User{ID: 1, Username: "existing", Email: "e@example.com"})
-
-	created, err := svc.Register(context.Background(), RegisterInput{
-		Username: "normal_user", Email: "normal@example.com", Password: "password123", IP: "203.0.113.2",
-	})
-	if err != nil {
-		t.Fatalf("已初始化后开放注册应成功: %v", err)
-	}
-	if created.Role != model.RoleUser || created.IsSuperAdmin {
-		t.Fatalf("普通注册不应是超管: %+v", created)
-	}
-
-	closedSvc, closedUsers, _, _, _ := newTestService(t, false)
-	mustCreateUser(t, closedUsers, model.User{ID: 1, Username: "existing"})
+func TestRegisterRejectsClosedRegistrationAndReservedUsername(t *testing.T) {
+	closedSvc, _, _, _, _ := newTestService(t, false)
 	if _, err := closedSvc.Register(context.Background(), RegisterInput{
 		Username: "other", Email: "o@example.com", Password: "password123", IP: "203.0.113.3",
 	}); !apperr.IsKind(err, apperr.KindForbidden) {
 		t.Fatalf("关闭注册应返回 Forbidden，实际: %v", err)
+	}
+
+	svc, _, _, _, _ := newTestService(t, true)
+	_, err := svc.Register(context.Background(), RegisterInput{
+		Username: "Admin", Email: "admin2@example.com", Password: "password123", IP: "203.0.113.4",
+	})
+	appErr, ok := apperr.AsKind(err)
+	if !ok || appErr.Kind != apperr.KindValidation {
+		t.Fatalf("admin 保留用户名应返回 Validation，实际: %v", err)
+	}
+	details, _ := appErr.Details.(map[string]string)
+	if details["username"] == "" {
+		t.Fatalf("保留用户名应带 username 字段详情: %+v", appErr.Details)
 	}
 }
 
@@ -106,6 +108,33 @@ func TestLoginSuccessAndFailures(t *testing.T) {
 		Identifier: "nobody", Password: "password123", IP: "203.0.113.7",
 	}); !apperr.IsKind(err, apperr.KindUnauthenticated) {
 		t.Fatalf("不存在账号应返回 Unauthenticated，实际: %v", err)
+	}
+
+	pendingUser := mustCreateUser(t, users, model.User{
+		ID: 3, Username: "pending_user", Email: "pending@example.com", PasswordHash: hash,
+		Status: model.StatusPending,
+	})
+	pendingErr := func() error {
+		_, e := svc.Login(context.Background(), LoginInput{
+			Identifier: "pending_user", Password: "password123", IP: "203.0.113.9",
+		})
+		return e
+	}()
+	if appErr, ok := apperr.AsKind(pendingErr); !ok || appErr.Code != "account_pending" {
+		t.Fatalf("待审核账号登录应返回 account_pending，实际: %v（user=%+v）", pendingErr, pendingUser)
+	}
+	rejectedUser := mustCreateUser(t, users, model.User{
+		ID: 4, Username: "rejected_user", Email: "rejected@example.com", PasswordHash: hash,
+		Status: model.StatusRejected,
+	})
+	rejectedErr := func() error {
+		_, e := svc.Login(context.Background(), LoginInput{
+			Identifier: "rejected_user", Password: "password123", IP: "203.0.113.10",
+		})
+		return e
+	}()
+	if appErr, ok := apperr.AsKind(rejectedErr); !ok || appErr.Code != "account_rejected" {
+		t.Fatalf("已拒绝账号登录应返回 account_rejected，实际: %v（user=%+v）", rejectedErr, rejectedUser)
 	}
 
 	suspended := mustCreateUser(t, users, model.User{
@@ -345,15 +374,11 @@ func TestConfigAndBootstrap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Config: %v", err)
 	}
-	if !config.RegistrationEnabled || !config.BootstrapRequired {
-		t.Fatalf("空库配置不符: %+v", config)
+	if !config.RegistrationEnabled {
+		t.Fatalf("默认配置不符: %+v", config)
 	}
 
 	mustCreateUser(t, users, model.User{ID: 1, Username: "alice"})
-	required, err := svc.BootstrapRequired(context.Background())
-	if err != nil || required {
-		t.Fatalf("已有人类用户后 bootstrap=%v err=%v", required, err)
-	}
 	status, err := svc.BootstrapStatus(context.Background())
 	if err != nil || status.HumanUsers != 1 {
 		t.Fatalf("BootstrapStatus=%+v err=%v", status, err)
@@ -483,33 +508,15 @@ func TestGrantSuspendedNonAdminStillRejected(t *testing.T) {
 }
 
 // TestConfigFallbacksOnReadErrors 覆盖 /auth/config 的故障回退：设置读取失败回退
-// 默认开放注册；初始化状态查询失败回退 bootstrap_required=false；两者都不返回错误
-// （HTTP 200），与旧 settings.LoadOrDefaults 语义一致。
+// 默认开放注册，不返回错误（HTTP 200）。
 func TestConfigFallbacksOnReadErrors(t *testing.T) {
-	t.Run("设置读取失败回退开放注册", func(t *testing.T) {
-		svc, _, _, _, _ := newTestService(t, true)
-		svc.settings = fakeSettings{err: errors.New("读取系统设置失败")}
-		config, err := svc.Config(context.Background())
-		if err != nil {
-			t.Fatalf("设置读取失败时 Config 不应返回错误: %v", err)
-		}
-		if !config.RegistrationEnabled {
-			t.Fatal("设置读取失败时应回退默认开放注册")
-		}
-	})
-
-	t.Run("初始化状态查询失败回退 false", func(t *testing.T) {
-		svc, users, _, _, _ := newTestService(t, true)
-		users.countErr = errors.New("查询初始化状态失败")
-		config, err := svc.Config(context.Background())
-		if err != nil {
-			t.Fatalf("初始化状态查询失败时 Config 不应返回错误: %v", err)
-		}
-		if config.BootstrapRequired {
-			t.Fatal("初始化状态查询失败时应回退 bootstrap_required=false")
-		}
-		if !config.RegistrationEnabled {
-			t.Fatal("设置读取正常时应使用配置值（默认开放）")
-		}
-	})
+	svc, _, _, _, _ := newTestService(t, true)
+	svc.settings = fakeSettings{err: errors.New("读取系统设置失败")}
+	config, err := svc.Config(context.Background())
+	if err != nil {
+		t.Fatalf("设置读取失败时 Config 不应返回错误: %v", err)
+	}
+	if !config.RegistrationEnabled {
+		t.Fatal("设置读取失败时应回退默认开放注册")
+	}
 }

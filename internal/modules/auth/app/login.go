@@ -69,8 +69,13 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (LoginResult, error)
 		s.recordLoginFailure(ipKey, accountKey, pairKey)
 		return LoginResult{}, apperr.Unauthenticated("用户名/邮箱或密码错误")
 	}
-	if user.IsSuspended() {
+	switch user.Status {
+	case model.StatusSuspended:
 		return LoginResult{}, apperr.Suspended("账号已停用，不能登录")
+	case model.StatusPending:
+		return LoginResult{}, apperr.New(apperr.KindForbidden, "account_pending", "账号正在等待管理员审核，审核通过后才能登录")
+	case model.StatusRejected:
+		return LoginResult{}, apperr.New(apperr.KindForbidden, "account_rejected", "注册申请未通过审核，无法登录")
 	}
 
 	sessionID, err := s.ids.Next()

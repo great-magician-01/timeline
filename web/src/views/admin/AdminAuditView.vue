@@ -25,6 +25,8 @@ interface ActionOption {
 const ACTION_OPTIONS: ActionOption[] = [
   { value: 'user_suspend', label: '停用账号' },
   { value: 'user_unsuspend', label: '恢复账号' },
+  { value: 'user_approve', label: '通过注册审核' },
+  { value: 'user_reject', label: '拒绝注册申请' },
   { value: 'user_reset_password', label: '重置密码' },
   { value: 'user_grant_admin', label: '授权管理员' },
   { value: 'user_revoke_admin', label: '撤销管理员' },

@@ -68,7 +68,7 @@ func SharedEnvOptions() EnvOptions {
 	}
 }
 
-// IsolatedEnvOptions 返回一次性空库 schema 的环境选项（首注册引导用例）。
+// IsolatedEnvOptions 返回一次性空库 schema 的环境选项（管理员初始化/注册审核等用例）。
 func IsolatedEnvOptions(prefix string) EnvOptions {
 	return EnvOptions{
 		Schemas:              IsolatedSchemas(prefix),

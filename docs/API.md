@@ -1,9 +1,9 @@
 # Timeline 接口设计（REST API 清单）
 
 > **文档状态**：设计基线，持续更新  
-> **文档版本**：0.14.1  
-> **最近更新**：2026-11-10  
-> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.33.0  
+> **文档版本**：0.15.0  
+> **最近更新**：2026-12-19  
+> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.34.0  
 > **关联文档**：[数据模型设计](DATA_MODEL.md)、[核心状态机与流程](WORKFLOWS.md)、[页面与权限设计](PAGES_AND_PERMISSIONS.md)  
 > **用途**：前后端接口对接、接口实现与验收用例的依据
 
@@ -83,9 +83,12 @@
 | 403 | `forbidden` | 已登录但操作不允许 |
 | 403 | `csrf_failed` | CSRF 校验失败 |
 | 403 | `account_suspended` | 账号已停用，禁止写操作 |
+| 403 | `account_pending` | 注册待管理员审核，审核通过前不能登录 |
+| 403 | `account_rejected` | 注册申请未通过审核，不能登录 |
 | 404 | `not_found` | 不存在或不应暴露存在性 |
 | 409 | `draft_conflict` | 草稿版本冲突，`details` 返回最新版本号和内容 |
 | 409 | `duplicate` | 与唯一约束冲突（重复点赞等正常幂等处理不返回此错误） |
+| 409 | `invalid_state` | 资源当前状态不允许该操作（如审核非 pending 账号） |
 | 413 | `content_too_large` | 超过可配置上传限制 |
 | 415 | `unsupported_media_type` | 文件类型不允许 |
 | 429 | `rate_limited` | 触发频率限制，带 `Retry-After` 头 |
@@ -128,20 +131,24 @@
 | 方法 | 路径 | 说明 | 权限 |
 | --- | --- | --- | --- |
 | GET | `/api/v1/auth/csrf` | 获取 CSRF 令牌；有效会话返回会话令牌，游客签发双提交 Cookie 与令牌 | 所有人 |
-| GET | `/api/v1/auth/config` | 公开认证配置：`registration_enabled`、`bootstrap_required`；`bootstrap_required=true` 表示系统尚无人类用户（未初始化），首个注册用户将成为超级管理员；注册关闭但处于未初始化状态时，前端仍应提供注册入口 | 所有人 |
-| POST | `/api/v1/auth/register` | 注册：`username`、`email`、`password`；返回 `user`（private_user，含 `role` 与 `is_super_admin`）；空库首个注册用户返回 `role=admin`、`is_super_admin=true`；系统尚无人类用户时即使注册开关关闭也允许注册 | 游客 |
-| POST | `/api/v1/auth/login` | 登录：`identifier`（用户名或邮箱）、`password`；返回 `user`（private_user，含 `is_super_admin`）和 `csrf_token` | 游客 |
+| GET | `/api/v1/auth/config` | 公开认证配置：`registration_enabled`（是否开放注册）；不再返回 `bootstrap_required` | 所有人 |
+| POST | `/api/v1/auth/register` | 注册：`username`、`email`、`password`；返回 `201 {"user": private_user}`，新账号固定 `role=user`、`status=pending`（待管理员审核），不自动登录；`admin` 为系统保留用户名（400 `validation_failed`） | 游客 |
+| POST | `/api/v1/auth/login` | 登录：`identifier`（用户名或邮箱）、`password`；返回 `user`（private_user，含 `is_super_admin`）和 `csrf_token`；待审核返回 403 `account_pending`、已拒绝返回 403 `account_rejected`、已停用返回 403 `account_suspended` | 游客 |
 | POST | `/api/v1/auth/logout` | 注销当前会话 | 登录用户 |
 | GET | `/api/v1/auth/me` | 当前用户信息（private_user，含 `role`/`is_super_admin`）、`require_follow_approval` 等设置及当前会话 `csrf_token` | 登录用户 |
 | POST | `/api/v1/auth/password` | 修改密码：`old_password`、`new_password`；其他会话失效，当前会话保留 | 登录用户 |
 
-注册与初始化规则：
+注册、审核与管理员初始化规则：
 
-1. `bootstrap_required` 由“是否存在人类用户”（AI 用户不计入）决定；查询失败时按 `false` 返回并记录告警，不阻塞公开配置接口。
-2. 系统尚无人类用户时，`POST /auth/register` 忽略注册开关（开关关闭也允许），首个注册用户与用户记录在同一事务内写成 `role=admin`、`is_super_admin=true`，响应 `201 {"user": private_user}`；**不自动登录**，前端跳转登录页并提示。
-3. 并发首注册由事务内 PostgreSQL advisory lock 与单超管部分唯一索引共同兜底，只会产生一个超级管理员；其余并发请求按普通用户或唯一键冲突（409 `duplicate`）处理。
-4. 已有至少一个人类用户后恢复普通注册语义：注册开关关闭返回 403 `forbidden`（文案“当前未开放注册”）；新注册用户为 `role=user`、`is_super_admin=false`。
-5. 用户数量从 0 变为 1 之后，注册开关立即恢复语义；`bootstrap_required` 随之为 `false`。
+1. `GET /auth/config` 只返回 `registration_enabled`；设置读取失败回退默认开放注册（`true`）并记录告警，不阻塞公开配置接口。
+2. 注册固定需要管理员审核：`POST /auth/register` 在任何情况下都创建 `role=user`、`is_super_admin=false`、`status=pending` 的普通账号，响应 `201 {"user": private_user}`；**不自动登录、不创建会话**，前端跳转登录页提示等待审核。
+3. 注册开关关闭时返回 403 `forbidden`（文案“当前未开放注册”）；空库不再例外忽略注册开关。
+4. 用户名 `admin`（大小写不敏感）为系统保留名，注册返回 400 `validation_failed` 并在 `details.username` 说明；唯一约束冲突仍返回 409 `duplicate`。
+5. `pending` 账号：不能登录（403 `account_pending`），公开个人主页按不存在处理（404），不出现在公开用户搜索中，不签发会话；`rejected` 账号不能登录（403 `account_rejected`）且同样不公开。
+6. 管理员通过 `POST /admin/users/:id/approve` 把 `pending` 改为 `active`，或通过 `POST /admin/users/:id/reject` 改为 `rejected`；仅 `pending` 账号可审核，其他状态返回 409 `invalid_state`；审核结果写入审计（`user_approve` / `user_reject`）。
+7. 固定超级管理员 `admin` 不由注册产生：服务启动且迁移完成后，若库中不存在该用户名，则生成强随机密码创建 `admin`（`role=admin`、`is_super_admin=true`、`status=active`）；账号与密码仅在首次创建时直接输出到控制台（标准输出），不经日志框架、不写入日志文件。已存在 `admin`（人类超管）时跳过，不重置密码；若 `admin` 被普通用户或 AI 占用，启动不静默提权并记录错误日志。
+8. 启动初始化 `admin` 时若存在旧版首注册产生的其他超级管理员，在同一事务内降级为普通用户（`role='user'`、`is_super_admin=false`）；`admin` 为唯一超级管理员，数据库部分唯一索引与事务内 advisory lock 兜底并发启动。
+9. 存量部署升级不再使用 `bootstrap_required`，前端不再展示“首个注册成为超级管理员”提示。
 
 登录接口按账号标识、账号+IP 与 IP 三个维度限频，连续失败返回 429；注册按 IP 限频。当前窗口分别为账号 30 次/15 分钟、账号+IP 10 次/5 分钟、IP 30 次/5 分钟；账号维度桶意味着攻击者可能造成目标账号最长 15 分钟的定向登录不可用，这是防爆破与可用性之间的当前取舍。反向代理部署仅信任 `TRUSTED_PROXIES` 明确配置的转发来源，禁止信任所有代理。
 
@@ -423,15 +430,19 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/v1/admin/users` | 用户列表：`q`、`status`、`is_ai`、游标分页；条目为 private_user（含 `role` 与 `is_super_admin`） |
+| GET | `/api/v1/admin/users` | 用户列表：`q`、`status`（`active`/`suspended`/`pending`/`rejected`）、`is_ai`、游标分页；条目为 private_user（含 `role` 与 `is_super_admin`） |
 | GET | `/api/v1/admin/users/:id` | 用户详情：资料、状态、`stats`（posts/comments/followers/following/likes_given/likes_received/reposts）与内容/关系概况；返回 private_user（含 `role` 与 `is_super_admin`） |
 | POST | `/api/v1/admin/users/:id/suspend` | 停用账号：会话立即失效，定时任务暂停；**普通管理员不能操作超级管理员账号** |
 | POST | `/api/v1/admin/users/:id/unsuspend` | 重新启用账号；**普通管理员不能操作超级管理员账号** |
+| POST | `/api/v1/admin/users/:id/approve` | 通过注册审核：`pending` → `active`，返回 `{"user": private_user}`；非 `pending` 返回 409 `invalid_state`；写审计 `user_approve` |
+| POST | `/api/v1/admin/users/:id/reject` | 拒绝注册申请：`pending` → `rejected`，返回 `{"user": private_user}`；非 `pending` 返回 409 `invalid_state`；写审计 `user_reject` |
 | POST | `/api/v1/admin/users/:id/reset-password` | 重置密码：管理员设置新密码，既有会话全部失效；**普通管理员不能操作超级管理员账号** |
 | POST | `/api/v1/admin/users/:id/grant-admin` | 授予管理员：目标普通用户 → `role='admin'`；返回 `{"user": private_user}`；**仅超级管理员** |
 | POST | `/api/v1/admin/users/:id/revoke-admin` | 撤销管理员：目标普通管理员 → `role='user'`；返回 `{"user": private_user}`；**仅超级管理员** |
 
 超级管理员保护：`suspend`、`unsuspend`、`reset-password` 在目标账号 `is_super_admin=true` 且操作者不是超级管理员时返回 403 `forbidden`（文案“不能操作超级管理员账号”）；当前只有一个超级管理员，因此实际等价于“普通管理员不能处置超管账号，超管本人可以操作自己”。
+
+注册审核接口（`approve` / `reject`）：使用 `AdminWrite` 策略（管理员登录 + CSRF）；仅 `pending` 人类账号可审核，AI 账号返回 400 `validation_failed`，目标不存在返回 404 `not_found`；操作者权限与目标状态在事务内复核，状态变更与审计同事务写入；普通管理员不能审核超级管理员账号（`pending` 账号不可能是超管，规则与其它处置一致）。
 
 #### 15.1.1 授予/撤销管理员（仅超级管理员）
 
@@ -449,7 +460,7 @@
 8. 幂等：对已是管理员的目标再次 grant、对已是普通用户的目标再次 revoke，返回 200 与当前用户对象，不报错、不重复写审计、不改变数据。
 9. 有实际角色变更时写入审计：`action_type` 为 `user_grant_admin` / `user_revoke_admin`，`target_type='user'`，`target_id` 为目标用户 ID，`detail` 记录 `previous_role` 与 `new_role`；无变更的幂等调用不写审计。
 10. 角色变更即时生效、不吊销目标会话：被授权者下一次请求即可访问管理接口，被撤销者下一次请求返回 403。
-11. 并发：事务内对目标用户行加锁并复核操作者仍为超级管理员；不提供“授予超级管理员/转让超管”接口，超级管理员身份只由空库首次注册产生，数据库部分唯一索引兜底。
+11. 并发：事务内对目标用户行加锁并复核操作者仍为超级管理员；不提供“授予超级管理员/转让超管”接口，超级管理员身份只由服务启动时的固定 `admin` 自动初始化产生，数据库部分唯一索引兜底。
 
 ### 15.2 内容审核
 
@@ -557,13 +568,14 @@ AI 行为的 `allow_web_search` 默认 `false`，只控制正式决策调用的�
 - 头像附件的尺寸处理与默认头像策略。
 - 主页横幅的尺寸建议与裁剪策略（当前服务端不裁剪，前端按 CSS 等比裁剪填充）。
 - 管理员重置密码的密码策略与展示方式。
-- 存量部署补出超级管理员的迁移方案（`0010` 不迁移存量，当前由部署方人工制定）。
+- 存量部署恢复 `admin` 登录凭据的运维流程（丢失凭据时由部署方通过数据库运维手段重置 `admin` 密码或状态；普通管理员不能重置超管账号）。
 - 管理后台字段级完整 Schema。
 
 ## 18. 变更记录
 
 | 日期 | 版本 | 变更内容 |
 | --- | --- | --- |
+| 2026-12-19 | 0.15.0 | 需求基线更新至 0.34.0；`GET /auth/config` 移除 `bootstrap_required`；注册改为固定待审核（`role=user`、`status=pending`），不再产生超级管理员、空库不再忽略注册开关，`admin` 为保留用户名；登录新增 403 `account_pending` / `account_rejected`；新增管理端 `POST /admin/users/:id/approve` 与 `/reject`（`AdminWrite`、仅 pending 可审核、409 `invalid_state`、审计 `user_approve`/`user_reject`）；固定管理员 `admin` 由启动自动初始化，随机密码仅首次创建输出控制台不写日志；旧版首注册超管降级为普通用户；后台用户列表 `status` 支持 `pending`/`rejected`。 |
 | 2026-10-18 | 0.7.5 | 纯转发接口补全响应契约（修复“点击转发只有计数+1”的前端可见性缺陷）：`POST /posts/:id/repost` 返回新增 `repost: {id, created_at}`，供前端即时插入转发项；`/unrepost` 仍返回 `{reposted, repost_count}`。同步说明重新转发会刷新转发时间、关注时间线的纯转发项严格按关注集合过滤。 |
 | 2026-10-18 | 0.7.4 | 修复文档格式缺陷（接口契约不变）：§2.6 错误码表的 `503 service_unavailable` 行原被“实现说明”段落截断，现移回表格并补充 `/api/*` 就绪前 503、就绪后未知路径 404 的边界说明；实现说明补一句“本轮后端重构与行为缺陷修复不新增/删除接口、不改变既有成功响应与错误码约定”。 |
 | 2026-10-18 | 0.7.2 | 需求基线更新至 0.24.0；`GET /auth/config` 增加 `bootstrap_required`；注册接口说明空库首个注册用户返回 `role=admin`+`is_super_admin=true`、未初始化时忽略注册开关、不自动登录；新增 private_user 对象（`is_super_admin`，公开 user_brief 不含）；新增 `POST /admin/users/:id/grant-admin` 与 `.../revoke-admin` 契约（仅超管、CSRF 先行、幂等、400/403/404、审计动作、返回 `{user}`）；§12.1 明确普通管理员不能操作超级管理员账号；审计 `action_type` 增加两个动作。 |

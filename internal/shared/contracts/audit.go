@@ -13,6 +13,8 @@ import (
 const (
 	AuditActionUserSuspend           = "user_suspend"
 	AuditActionUserUnsuspend         = "user_unsuspend"
+	AuditActionUserApprove           = "user_approve"
+	AuditActionUserReject            = "user_reject"
 	AuditActionUserResetPwd          = "user_reset_password"
 	AuditActionUserGrantAdmin        = "user_grant_admin"
 	AuditActionUserRevokeAdmin       = "user_revoke_admin"

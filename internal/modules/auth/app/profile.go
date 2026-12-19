@@ -172,6 +172,10 @@ func (s *Service) GetProfile(ctx context.Context, viewer model.Viewer, username 
 	if err != nil {
 		return ProfileResult{}, err
 	}
+	// 待审核/已拒绝账号尚未生效，公开主页按不存在处理（404）。
+	if user.IsPending() || user.IsRejected() {
+		return ProfileResult{}, apperr.NotFound("用户不存在")
+	}
 
 	stats := ProfileStats{}
 	if s.stats != nil {
@@ -194,17 +198,9 @@ func (s *Service) GetProfile(ctx context.Context, viewer model.Viewer, username 
 // ConfigResult 是公开认证配置响应数据。
 type ConfigResult struct {
 	RegistrationEnabled bool
-	BootstrapRequired   bool
 }
 
-// Config 读取注册开关与初始化状态：读设置失败时回退默认值（开放注册），初始化状态
-// 查询失败时回退 false 并记录告警；两者都不阻塞公开配置接口（与旧 LoadOrDefaults 一致）。
+// Config 读取注册开关：读设置失败时回退默认值（开放注册），不阻塞公开配置接口。
 func (s *Service) Config(ctx context.Context) (ConfigResult, error) {
-	settings := s.settingsSnapshotOrDefaults(ctx)
-	bootstrap, err := s.BootstrapRequired(ctx)
-	if err != nil {
-		s.log.Warn("读取初始化状态失败", "err", err)
-		bootstrap = false
-	}
-	return ConfigResult{RegistrationEnabled: settings.RegistrationEnabled, BootstrapRequired: bootstrap}, nil
+	return ConfigResult{RegistrationEnabled: s.settingsSnapshotOrDefaults(ctx).RegistrationEnabled}, nil
 }

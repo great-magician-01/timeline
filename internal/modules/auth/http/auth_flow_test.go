@@ -107,6 +107,9 @@ func TestRegisterHandlerClosedRateLimitAndSuccess(t *testing.T) {
 		if user["role"] != model.RoleUser {
 			t.Fatalf("已初始化系统注册应为普通用户，实际 role=%v", user["role"])
 		}
+		if user["status"] != model.StatusPending {
+			t.Fatalf("注册后状态应为 pending，实际 %v", user["status"])
+		}
 		if _, leaked := user["password_hash"]; leaked {
 			t.Fatal("响应不得包含密码哈希")
 		}
@@ -220,6 +223,35 @@ func TestLoginHandlerSuccessAndCookieAttributes(t *testing.T) {
 		recorder := h.perform(t, engine, http.MethodPost, "/api/v1/auth/login", body,
 			guestCSRFHeaders(withRemoteAddr("203.0.113.82"))...)
 		if recorder.Code != http.StatusForbidden || errorCode(t, recorder) != "account_suspended" {
+			t.Fatalf("状态码 = %d，body=%s", recorder.Code, recorder.Body.String())
+		}
+	})
+
+	t.Run("待审核账号登录返回 403 account_pending", func(t *testing.T) {
+		h.seedUser(t, model.User{
+			ID: 3, Username: "pending_user", Email: "pending@example.com",
+			PasswordHash: cheapPasswordHash(t, "password123"), Status: model.StatusPending,
+		})
+		body := `{"identifier":"pending_user","password":"password123"}`
+		recorder := h.perform(t, engine, http.MethodPost, "/api/v1/auth/login", body,
+			guestCSRFHeaders(withRemoteAddr("203.0.113.83"))...)
+		if recorder.Code != http.StatusForbidden || errorCode(t, recorder) != "account_pending" {
+			t.Fatalf("状态码 = %d，body=%s", recorder.Code, recorder.Body.String())
+		}
+		if cookie := responseCookie(t, recorder, SessionCookieName); cookie != nil {
+			t.Fatal("待审核账号登录失败不应写会话 Cookie")
+		}
+	})
+
+	t.Run("已拒绝账号登录返回 403 account_rejected", func(t *testing.T) {
+		h.seedUser(t, model.User{
+			ID: 4, Username: "rejected_user", Email: "rejected@example.com",
+			PasswordHash: cheapPasswordHash(t, "password123"), Status: model.StatusRejected,
+		})
+		body := `{"identifier":"rejected_user","password":"password123"}`
+		recorder := h.perform(t, engine, http.MethodPost, "/api/v1/auth/login", body,
+			guestCSRFHeaders(withRemoteAddr("203.0.113.84"))...)
+		if recorder.Code != http.StatusForbidden || errorCode(t, recorder) != "account_rejected" {
 			t.Fatalf("状态码 = %d，body=%s", recorder.Code, recorder.Body.String())
 		}
 	})
@@ -374,29 +406,27 @@ func TestConfigAndCSRFHandlers(t *testing.T) {
 	h := newHarness(t, true)
 	engine := h.engine()
 
-	t.Run("空库配置提示初始化", func(t *testing.T) {
+	t.Run("默认配置只返回注册开关", func(t *testing.T) {
 		recorder := h.perform(t, engine, http.MethodGet, "/api/v1/auth/config", "")
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("状态码 = %d", recorder.Code)
 		}
 		body := bodyMap(t, recorder)
-		if body["registration_enabled"] != true || body["bootstrap_required"] != true {
-			t.Fatalf("空库配置不符: %v", body)
+		if body["registration_enabled"] != true {
+			t.Fatalf("默认配置不符: %v", body)
+		}
+		if _, exists := body["bootstrap_required"]; exists {
+			t.Fatalf("旧 bootstrap_required 字段应已移除: %v", body)
 		}
 	})
 
-	t.Run("已初始化与关闭注册配置", func(t *testing.T) {
-		h.seedUser(t, model.User{ID: 100, Username: "existing"})
-		recorder := h.perform(t, engine, http.MethodGet, "/api/v1/auth/config", "")
-		body := bodyMap(t, recorder)
-		if body["bootstrap_required"] != false || body["registration_enabled"] != true {
-			t.Fatalf("已初始化配置不符: %v", body)
-		}
+	t.Run("关闭注册开关", func(t *testing.T) {
 		h.settings.enabled = false
-		recorder = h.perform(t, engine, http.MethodGet, "/api/v1/auth/config", "")
+		recorder := h.perform(t, engine, http.MethodGet, "/api/v1/auth/config", "")
 		if body := bodyMap(t, recorder); body["registration_enabled"] != false {
 			t.Fatalf("关闭注册后配置不符: %v", body)
 		}
+		h.settings.enabled = true
 	})
 
 	t.Run("游客 CSRF 签发双提交 Cookie", func(t *testing.T) {

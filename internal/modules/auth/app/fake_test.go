@@ -156,6 +156,18 @@ func (r *fakeUserRepo) UpdateStatus(_ context.Context, id int64, status string, 
 	return u, nil
 }
 
+func (r *fakeUserRepo) UpdateReviewStatus(_ context.Context, id int64, status string, at time.Time) (model.User, error) {
+	u, ok := r.users[id]
+	if !ok {
+		return model.User{}, apperr.NotFound("用户不存在")
+	}
+	u.Status = status
+	u.SuspendedAt = nil
+	u.UpdatedAt = at
+	r.users[id] = u
+	return u, nil
+}
+
 func (r *fakeUserRepo) UpdatePassword(_ context.Context, id int64, hash string, tokenVersion int64, at time.Time) error {
 	u, ok := r.users[id]
 	if !ok {
@@ -193,6 +205,9 @@ func (r *fakeUserRepo) UpdateBanner(_ context.Context, id int64, _ *int64, banne
 func (r *fakeUserRepo) Search(_ context.Context, keyword string, _ int64, limit int) ([]model.User, error) {
 	result := make([]model.User, 0, limit)
 	for _, u := range r.users {
+		if u.IsPending() || u.IsRejected() {
+			continue
+		}
 		if strings.Contains(strings.ToLower(u.Username), keyword) ||
 			strings.Contains(strings.ToLower(u.Nickname), keyword) {
 			result = append(result, u)
@@ -214,18 +229,6 @@ func (r *fakeUserRepo) CountHumanUsers(_ context.Context) (int64, error) {
 	return count, nil
 }
 
-func (r *fakeUserRepo) HasHumanUser(_ context.Context) (bool, error) {
-	if r.countErr != nil {
-		return false, r.countErr
-	}
-	for _, u := range r.users {
-		if !u.IsAI {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 func (r *fakeUserRepo) CountSuperAdmins(_ context.Context) (int64, error) {
 	var count int64
 	for _, u := range r.users {
@@ -234,6 +237,27 @@ func (r *fakeUserRepo) CountSuperAdmins(_ context.Context) (int64, error) {
 		}
 	}
 	return count, nil
+}
+
+func (r *fakeUserRepo) FindSuperAdmin(_ context.Context) (model.User, error) {
+	for _, u := range r.users {
+		if u.IsSuperAdmin {
+			return u, nil
+		}
+	}
+	return model.User{}, apperr.NotFound("用户不存在")
+}
+
+func (r *fakeUserRepo) DemoteSuperAdmin(_ context.Context, id int64, at time.Time) error {
+	u, ok := r.users[id]
+	if !ok || !u.IsSuperAdmin {
+		return apperr.NotFound("用户不存在")
+	}
+	u.Role = model.RoleUser
+	u.IsSuperAdmin = false
+	u.UpdatedAt = at
+	r.users[id] = u
+	return nil
 }
 
 func (r *fakeUserRepo) GetUsers(_ context.Context, ids []int64) (map[int64]model.User, error) {

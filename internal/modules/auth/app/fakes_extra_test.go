@@ -193,40 +193,6 @@ func (r *stubUserRepo) ListAvatarAttachmentIDs(ctx context.Context) ([]int64, er
 	return r.fakeUserRepo.ListAvatarAttachmentIDs(ctx)
 }
 
-// sequenceHasHumanRepo 按次数返回预设的“是否已有人类账号”，用于覆盖注册事务内
-// 二次复核分支（预检查看到空库、事务内看到已有用户）。
-type sequenceHasHumanRepo struct {
-	*fakeUserRepo
-	has []bool
-	idx int
-}
-
-func (r *sequenceHasHumanRepo) HasHumanUser(ctx context.Context) (bool, error) {
-	if r.idx < len(r.has) {
-		value := r.has[r.idx]
-		r.idx++
-		return value, nil
-	}
-	return r.fakeUserRepo.HasHumanUser(ctx)
-}
-
-// errorAfterHasHumanRepo 前 okCalls 次正常返回“空库”，之后返回错误，用于覆盖注册事务内
-// 初始化状态读取失败的分支。
-type errorAfterHasHumanRepo struct {
-	*fakeUserRepo
-	okCalls int
-	calls   int
-	err     error
-}
-
-func (r *errorAfterHasHumanRepo) HasHumanUser(ctx context.Context) (bool, error) {
-	r.calls++
-	if r.calls > r.okCalls {
-		return false, r.err
-	}
-	return r.fakeUserRepo.HasHumanUser(ctx)
-}
-
 // stubSessionRepo 在 fakeSessionRepo 之上按方法注入错误。
 type stubSessionRepo struct {
 	*fakeSessionRepo

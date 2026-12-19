@@ -62,8 +62,9 @@ func (s *Service) GetOverview(ctx context.Context) (Overview, error) {
 
 // ListUsers 分页读取账号列表（用户名/昵称/邮箱关键词、状态、是否 AI 过滤）。
 func (s *Service) ListUsers(ctx context.Context, query UsersQuery) (Page[model.User], error) {
-	if query.Status != "" && query.Status != model.StatusActive && query.Status != model.StatusSuspended {
-		return Page[model.User]{}, apperr.Invalid("status 只能是 active 或 suspended")
+	if query.Status != "" && query.Status != model.StatusActive && query.Status != model.StatusSuspended &&
+		query.Status != model.StatusPending && query.Status != model.StatusRejected {
+		return Page[model.User]{}, apperr.Invalid("status 只能是 active、suspended、pending 或 rejected")
 	}
 	keyword, err := normalizeKeyword(query.Keyword)
 	if err != nil {

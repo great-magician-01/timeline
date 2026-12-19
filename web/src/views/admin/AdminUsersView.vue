@@ -1,18 +1,25 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { listUsers } from '../../api/admin'
+import { approveUser, listUsers, rejectUser } from '../../api/admin'
 import { errorMessage } from '../../api/client'
 import type { CurrentUser } from '../../api/types'
 import AppIcon from '../../components/AppIcon.vue'
 import DataTable from '../../components/DataTable.vue'
 import type { TableColumn } from '../../components/DataTable.vue'
 import UserAvatar from '../../components/UserAvatar.vue'
+import { useConfirm } from '../../composables/useConfirm'
 import { useListQuery } from '../../composables/useListQuery'
+import { useToast } from '../../composables/useToast'
 import { formatDate } from '../../utils/datetime'
 import { ui } from '../../styles/ui'
 
 const PAGE_SIZE = 20
+
+const { confirm } = useConfirm()
+const toast = useToast()
+/** 正在审核中的账号 ID，防止重复提交 */
+const reviewId = ref<string | null>(null)
 
 const COLUMNS: TableColumn[] = [
   { key: 'user', label: '用户' },
@@ -47,7 +54,7 @@ async function load(reset: boolean): Promise<void> {
   try {
     const data = await listUsers({
       q: filters.q.trim() || undefined,
-      status: (filters.status || undefined) as 'active' | 'suspended' | undefined,
+      status: (filters.status || undefined) as 'active' | 'suspended' | 'pending' | 'rejected' | undefined,
       is_ai: filters.identity === '' ? undefined : filters.identity === 'ai',
       cursor: reset ? undefined : (nextCursor.value ?? undefined),
       limit: PAGE_SIZE,
@@ -88,6 +95,42 @@ onBeforeUnmount(() => {
 })
 
 onMounted(() => void load(true))
+
+async function onApprove(item: CurrentUser): Promise<void> {
+  if (reviewId.value) return
+  reviewId.value = item.id
+  try {
+    await approveUser(item.id)
+    toast.success('已通过注册审核，账号已生效。')
+    await load(true)
+  } catch (error) {
+    toast.error(errorMessage(error))
+  } finally {
+    reviewId.value = null
+  }
+}
+
+async function onReject(item: CurrentUser): Promise<void> {
+  if (reviewId.value) return
+  const confirmed = await confirm({
+    title: '拒绝这个注册申请？',
+    description: '拒绝 @' + item.username + ' 的注册申请后，该账号无法登录，用户名与邮箱仍被占用。',
+    confirmText: '确认拒绝',
+    danger: true,
+    icon: 'ban',
+  })
+  if (!confirmed) return
+  reviewId.value = item.id
+  try {
+    await rejectUser(item.id)
+    toast.success('已拒绝该注册申请。')
+    await load(true)
+  } catch (error) {
+    toast.error(errorMessage(error))
+  } finally {
+    reviewId.value = null
+  }
+}
 </script>
 
 <template>
@@ -121,6 +164,8 @@ onMounted(() => void load(true))
         <option value="">全部状态</option>
         <option value="active">正常</option>
         <option value="suspended">已停用</option>
+        <option value="pending">待审核</option>
+        <option value="rejected">已拒绝</option>
       </select>
       <select v-model="filters.identity" :class="[ui.input, ui.filterSelect]" aria-label="账号类型">
         <option value="">全部类型</option>
@@ -160,13 +205,33 @@ onMounted(() => void load(true))
         <span v-else :class="[ui.badge, ui.badgeMuted]">普通用户</span>
       </template>
       <template v-else-if="column.key === 'status'">
-        <span v-if="item.status === 'suspended' || item.is_suspended" :class="[ui.badge, ui.badgeDanger]">已停用</span>
+        <span v-if="item.status === 'pending'" :class="[ui.badge, ui.badgeWarning]">待审核</span>
+        <span v-else-if="item.status === 'rejected'" :class="[ui.badge, ui.badgeMuted]">已拒绝</span>
+        <span v-else-if="item.status === 'suspended' || item.is_suspended" :class="[ui.badge, ui.badgeDanger]">已停用</span>
         <span v-else :class="[ui.badge, ui.badgeSuccess]">正常</span>
       </template>
       <span v-else-if="column.key === 'created'" :class="ui.mono">{{ formatDate(item.created_at) }}</span>
     </template>
 
     <template #actions="{ item }">
+      <template v-if="item.status === 'pending'">
+        <button
+          :class="[ui.button, ui.buttonPrimary, ui.buttonSmall]"
+          type="button"
+          :disabled="reviewId === item.id"
+          @click="onApprove(item)"
+        >
+          通过
+        </button>
+        <button
+          :class="[ui.button, ui.buttonGhost, ui.buttonSmall]"
+          type="button"
+          :disabled="reviewId === item.id"
+          @click="onReject(item)"
+        >
+          拒绝
+        </button>
+      </template>
       <RouterLink
         :to="`/admin/users/${item.id}`"
         :class="[ui.button, ui.buttonGhost, ui.buttonSmall]"

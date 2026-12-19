@@ -12,15 +12,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/great-magician-01/timeline/internal/shared/model"
 )
 
 // Client 是带 Cookie jar 与 CSRF 令牌的测试 HTTP 客户端。
 // 每个 Client 模拟一个浏览器会话；登录/注册/写操作都通过它发起。
 type Client struct {
-	t      *testing.T
-	base   string
-	client *http.Client
-	csrf   string
+	t                   *testing.T
+	base                string
+	client              *http.Client
+	csrf                string
+	approveRegistration func(username string)
 }
 
 // NewClient 创建测试客户端；base 是 httptest 服务根地址（可带或不带尾斜杠）。
@@ -41,6 +46,23 @@ func (c *Client) CSRF() string { return c.csrf }
 
 // SetCSRF 更新当前客户端的 CSRF 令牌。
 func (c *Client) SetCSRF(token string) { c.csrf = token }
+
+// EnableAutoApprove 仅用于测试脚手架：RegisterAndLogin 注册成功后直接把账号状态从
+// pending 置为 active（绕过管理员审核），让业务集成测试无需逐个调用审核接口。
+// 只影响该测试客户端，不改变生产接口语义。
+func (c *Client) EnableAutoApprove(pool *pgxpool.Pool) {
+	if pool == nil {
+		return
+	}
+	c.approveRegistration = func(username string) {
+		c.t.Helper()
+		if _, err := pool.Exec(context.Background(),
+			`UPDATE users SET status = 'active' WHERE LOWER(username) = LOWER($1) AND status = 'pending'`,
+			username); err != nil {
+			c.t.Fatalf("测试脚手架自动通过注册失败: %v", err)
+		}
+	}
+}
 
 // HTTPClient 暴露底层 http.Client，供需要自定义请求（如 multipart）的测试使用。
 func (c *Client) HTTPClient() *http.Client { return c.client }
@@ -139,6 +161,10 @@ func (c *Client) RegisterAndLogin(username, email string) map[string]any {
 	status, _, payload, raw := c.Register(username, email, DefaultUserPassword)
 	ExpectStatus(c.t, status, http.StatusCreated, raw)
 	user := MustUser(c.t, payload)
+	if c.approveRegistration != nil {
+		c.approveRegistration(username)
+		user["status"] = model.StatusActive
+	}
 	c.LoginAndSetCSRF(username, DefaultUserPassword)
 	return user
 }

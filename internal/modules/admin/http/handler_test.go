@@ -70,6 +70,8 @@ func TestPathIDValidation(t *testing.T) {
 		{"GetPost", func(h *Handler, c *gin.Context) { h.GetPost(c) }},
 		{"SuspendUser", func(h *Handler, c *gin.Context) { h.SuspendUser(c) }},
 		{"UnsuspendUser", func(h *Handler, c *gin.Context) { h.UnsuspendUser(c) }},
+		{"ApproveUser", func(h *Handler, c *gin.Context) { h.ApproveUser(c) }},
+		{"RejectUser", func(h *Handler, c *gin.Context) { h.RejectUser(c) }},
 		{"ResetPassword", func(h *Handler, c *gin.Context) { h.ResetPassword(c) }},
 		{"DeletePost", func(h *Handler, c *gin.Context) { h.DeletePost(c) }},
 		{"DeleteComment", func(h *Handler, c *gin.Context) { h.DeleteComment(c) }},
@@ -126,6 +128,8 @@ func TestActorRequiredForWriteHandlers(t *testing.T) {
 	}{
 		{"SuspendUser", func(h *Handler, c *gin.Context) { h.SuspendUser(c) }},
 		{"UnsuspendUser", func(h *Handler, c *gin.Context) { h.UnsuspendUser(c) }},
+		{"ApproveUser", func(h *Handler, c *gin.Context) { h.ApproveUser(c) }},
+		{"RejectUser", func(h *Handler, c *gin.Context) { h.RejectUser(c) }},
 		{"ResetPassword", func(h *Handler, c *gin.Context) { h.ResetPassword(c) }},
 		{"DeletePost", func(h *Handler, c *gin.Context) { h.DeletePost(c) }},
 		{"DeleteComment", func(h *Handler, c *gin.Context) { h.DeleteComment(c) }},

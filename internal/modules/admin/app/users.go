@@ -59,6 +59,44 @@ func (s *Service) setUserStatus(ctx context.Context, actor model.Viewer, targetI
 	return updated, nil
 }
 
+// ApproveUser 通过注册审核：仅待审核账号可被通过，生效后状态为 active。
+func (s *Service) ApproveUser(ctx context.Context, actor model.Viewer, targetID int64) (model.User, error) {
+	return s.reviewUser(ctx, actor, targetID, true)
+}
+
+// RejectUser 拒绝注册申请：仅待审核账号可被拒绝，状态变为 rejected，之后无法登录。
+func (s *Service) RejectUser(ctx context.Context, actor model.Viewer, targetID int64) (model.User, error) {
+	return s.reviewUser(ctx, actor, targetID, false)
+}
+
+func (s *Service) reviewUser(ctx context.Context, actor model.Viewer, targetID int64, approve bool) (model.User, error) {
+	now := s.now()
+	var updated model.User
+	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		target, err := s.auth.GetUser(txCtx, targetID)
+		if err != nil {
+			return err
+		}
+		if err := access.CanModerateUser(actor, target); err != nil {
+			return err
+		}
+		if target.IsAI {
+			return apperr.Validation("AI 账号不参与注册审核")
+		}
+		updated, err = s.auth.ReviewRegistration(txCtx, contracts.UserReviewInput{
+			ActorID:  actor.ID,
+			TargetID: targetID,
+			Approve:  approve,
+			At:       now,
+		})
+		return err
+	})
+	if err != nil {
+		return model.User{}, err
+	}
+	return updated, nil
+}
+
 // pauseUserPendingJobs 暂停/取消停用账号名下的待执行作业：
 //   - 该账号帖子的定时发布作业置为 paused（逻辑状态，不删除、不自动补发）；
 //   - AI 账号：AI 相关作业置为 paused，并取消待执行 AI 任务。

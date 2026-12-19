@@ -37,7 +37,7 @@ func NewIntegrationServer(t *testing.T) *Server {
 	return NewServerFromEnv(t, env, ServerOptions{})
 }
 
-// NewIsolatedServer 用一次性空库 schema 构造完整 HTTP 服务（首注册引导等用例）。
+// NewIsolatedServer 用一次性空库 schema 构造完整 HTTP 服务（管理员初始化/注册审核等用例）。
 // schema 创建需要数据库级 CREATE 权限；权限不足时按环境限制 Skip。
 func NewIsolatedServer(t *testing.T, prefix string) *Server {
 	t.Helper()
@@ -85,7 +85,9 @@ func NewServerFromEnv(t *testing.T, env *Env, options ServerOptions) *Server {
 // Client 创建一个新的测试 HTTP 客户端（独立 Cookie jar 与 CSRF 令牌）。
 func (s *Server) Client(t *testing.T) *Client {
 	t.Helper()
-	return NewClient(t, s.BaseURL)
+	client := NewClient(t, s.BaseURL)
+	client.EnableAutoApprove(s.Pool)
+	return client
 }
 
 // Routes 返回已注册的全部 Gin 路由，供路由矩阵/CSRF 覆盖断言使用。

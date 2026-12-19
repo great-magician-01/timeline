@@ -25,7 +25,6 @@ type csrfResponse struct {
 // configResponse 是 GET /auth/config 的响应。
 type configResponse struct {
 	RegistrationEnabled bool `json:"registration_enabled"`
-	BootstrapRequired   bool `json:"bootstrap_required"`
 }
 
 // userEnvelope 是返回单个用户的统一响应包装。

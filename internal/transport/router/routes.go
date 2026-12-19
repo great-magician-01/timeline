@@ -15,8 +15,8 @@ type Route struct {
 	Handler func(Deps) gin.HandlerFunc
 }
 
-// Routes 返回全部业务路由（160 条：群聊基线 149 条 + 个人网盘/公开文件 10 条
-// + 文章附件精确解除 1 条；新增业务接口时同步维护并更新 routes_test.go 的数量断言）。
+// Routes 返回全部业务路由（162 条：群聊基线 149 条 + 个人网盘/公开文件 10 条
+// + 文章附件精确解除 1 条 + 注册审核通过/拒绝 2 条；新增业务接口时同步维护并更新 routes_test.go 的数量断言）。
 func Routes() []Route {
 	return []Route{
 		// ---------- 公开 / 可选会话 ----------
@@ -160,6 +160,8 @@ func Routes() []Route {
 		// ---------- 管理员写 ----------
 		{http.MethodPost, "/admin/users/:id/suspend", AdminWrite, func(d Deps) gin.HandlerFunc { return d.Admin.SuspendUser }},
 		{http.MethodPost, "/admin/users/:id/unsuspend", AdminWrite, func(d Deps) gin.HandlerFunc { return d.Admin.UnsuspendUser }},
+		{http.MethodPost, "/admin/users/:id/approve", AdminWrite, func(d Deps) gin.HandlerFunc { return d.Admin.ApproveUser }},
+		{http.MethodPost, "/admin/users/:id/reject", AdminWrite, func(d Deps) gin.HandlerFunc { return d.Admin.RejectUser }},
 		{http.MethodPost, "/admin/users/:id/reset-password", AdminWrite, func(d Deps) gin.HandlerFunc { return d.Admin.ResetPassword }},
 		{http.MethodPost, "/admin/posts/:id/delete", AdminWrite, func(d Deps) gin.HandlerFunc { return d.Admin.DeletePost }},
 		{http.MethodPost, "/admin/comments/:id/delete", AdminWrite, func(d Deps) gin.HandlerFunc { return d.Admin.DeleteComment }},
