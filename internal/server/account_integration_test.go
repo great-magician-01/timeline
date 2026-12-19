@@ -36,6 +36,9 @@ func TestAccountIntegration(t *testing.T) {
 	if strings.Contains(raw, "password_hash") || strings.Contains(raw, "user-password-123") {
 		t.Fatalf("注册响应泄露密码信息: %s", raw)
 	}
+	if got := testkit.MustUser(t, payload)["status"]; got != "pending" {
+		t.Fatalf("新注册账号应为待审核 pending，实际 %v: %s", got, raw)
+	}
 
 	status, _, _, raw = guest.Call(http.MethodPost, "/api/v1/auth/register", true, map[string]any{
 		"username": username,
@@ -43,6 +46,28 @@ func TestAccountIntegration(t *testing.T) {
 		"password": "user-password-123",
 	})
 	testkit.ExpectStatus(t, status, http.StatusConflict, raw)
+
+	// 待审核账号不能登录：密码正确也返回 account_pending。
+	user.RefreshCSRF()
+	status, _, payload, raw = user.Call(http.MethodPost, "/api/v1/auth/login", true, map[string]any{
+		"identifier": username,
+		"password":   "user-password-123",
+	})
+	testkit.ExpectStatus(t, status, http.StatusForbidden, raw)
+	if !strings.Contains(raw, "account_pending") {
+		t.Fatalf("待审核账号登录应返回 account_pending: %s", raw)
+	}
+
+	// 管理员通过注册审核后账号生效。
+	admin.RefreshCSRF()
+	status, _, payload, raw = admin.Call(http.MethodPost, "/api/v1/auth/login", true, map[string]any{
+		"identifier": testkit.IntegrationAdminEmail,
+		"password":   testkit.IntegrationAdminPassword,
+	})
+	testkit.ExpectStatus(t, status, http.StatusOK, raw)
+	testkit.MustSetCSRF(t, payload, admin)
+	status, _, _, raw = admin.Call(http.MethodPost, "/api/v1/admin/users/"+userID.(string)+"/approve", true, nil)
+	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 
 	user.RefreshCSRF()
 	status, headers, payload, raw := user.Call(http.MethodPost, "/api/v1/auth/login", true, map[string]any{
