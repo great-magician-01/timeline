@@ -94,6 +94,17 @@ type AuditFilter struct {
 	Limit      int
 }
 
+// AccessLogFilter 是 IP 访问日志列表的过滤条件；Path 由 app 预小写并转义 LIKE 通配符。
+type AccessLogFilter struct {
+	IP          string
+	Method      string
+	StatusClass string
+	Path        string
+	User        string
+	Cursor      int64
+	Limit       int
+}
+
 // UserStats 是用户详情页的内容与关系统计（只计入未删除/仍有效的数据）。
 type UserStats struct {
 	Posts         int64
@@ -177,6 +188,21 @@ type AuditRow struct {
 	TargetID   *int64
 	Detail     []byte
 	CreatedAt  time.Time
+}
+
+// AccessLogRow 是 IP 访问日志列表行（含登录用户摘要；未登录访问 UserID 为 nil）。
+type AccessLogRow struct {
+	ID        int64
+	IP        string
+	Method    string
+	Path      string
+	Status    int
+	LatencyMS int64
+	UserID    *int64
+	Username  string
+	Nickname  string
+	RequestID string
+	CreatedAt time.Time
 }
 
 // OverviewCounts 是管理概览的聚合结果。
@@ -806,6 +832,63 @@ func (r *ReadModel) ListAuditLogs(ctx context.Context, f AuditFilter) ([]AuditRo
 		if err := rows.Scan(&item.ID, &item.AdminID, &item.Username, &item.Nickname,
 			&item.ActionType, &item.TargetType, &item.TargetID, &item.Detail,
 			&item.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+// ===== IP 访问日志 =====
+
+// ListAccessLogs 分页读取未清理的 IP 访问日志（IP/方法/状态类/路径/用户过滤）。
+// 只读 access_logs 与 users（admin read-model 是显式只读跨表例外）；逻辑清理行不返回。
+func (r *ReadModel) ListAccessLogs(ctx context.Context, f AccessLogFilter) ([]AccessLogRow, error) {
+	b := &filterBuilder{}
+	b.conds = append(b.conds, "NOT l.is_deleted")
+	if f.IP != "" {
+		b.conds = append(b.conds, "l.ip = "+b.add(f.IP))
+	}
+	if f.Method != "" {
+		b.conds = append(b.conds, "l.method = "+b.add(f.Method))
+	}
+	switch f.StatusClass {
+	case "2xx":
+		b.conds = append(b.conds, "l.status >= "+b.add(200)+" AND l.status < "+b.add(300))
+	case "3xx":
+		b.conds = append(b.conds, "l.status >= "+b.add(300)+" AND l.status < "+b.add(400))
+	case "4xx":
+		b.conds = append(b.conds, "l.status >= "+b.add(400)+" AND l.status < "+b.add(500))
+	case "5xx":
+		b.conds = append(b.conds, "l.status >= "+b.add(500)+" AND l.status < "+b.add(600))
+	}
+	if f.Path != "" {
+		b.conds = append(b.conds, keywordLikeCondition("l.path", b.add(f.Path)))
+	}
+	if f.User != "" {
+		b.conds = append(b.conds, "LOWER(u.username) = LOWER("+b.add(f.User)+")")
+	}
+	if f.Cursor > 0 {
+		b.conds = append(b.conds, "l.id < "+b.add(f.Cursor))
+	}
+	limitPlaceholder := b.add(f.Limit + 1)
+	rows, err := r.executor(ctx).Query(ctx, `
+		SELECT l.id, l.ip, l.method, l.path, l.status, l.latency_ms, l.user_id,
+		       COALESCE(u.username, ''), COALESCE(u.nickname, ''), l.request_id, l.created_at
+		FROM access_logs AS l
+		LEFT JOIN users AS u ON u.id = l.user_id
+		WHERE `+b.where()+`
+		ORDER BY l.id DESC LIMIT `+limitPlaceholder, b.args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]AccessLogRow, 0, f.Limit+1)
+	for rows.Next() {
+		var item AccessLogRow
+		if err := rows.Scan(&item.ID, &item.IP, &item.Method, &item.Path, &item.Status,
+			&item.LatencyMS, &item.UserID, &item.Username, &item.Nickname,
+			&item.RequestID, &item.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, item)

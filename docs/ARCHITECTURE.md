@@ -1,9 +1,9 @@
 # Timeline 后端目标架构
 
 > **文档状态**：设计基线，持续更新  
-> **文档版本**：0.7.1  
-> **最近更新**：2026-11-10  
-> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.33.0  
+> **文档版本**：0.7.3  
+> **最近更新**：2026-12-20  
+> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.37.0  
 > **关联文档**：[`DATA_MODEL.md`](DATA_MODEL.md)、[`WORKFLOWS.md`](WORKFLOWS.md)、[`API.md`](API.md)、[`DEPLOYMENT.md`](DEPLOYMENT.md)  
 > **用途**：后端分层、依赖边界、数据所有权与架构守卫的权威说明；改造过程细节见仓库根目录 `CODE_QUALITY_REFACTOR_PLAN.md`（过程文档，非长期权威）
 
@@ -150,6 +150,7 @@ cmd/server ──▶ internal/app
 - `transport/httpx.Respond` 是唯一 HTTP 映射入口；handler/中间件共用；未知错误 → 500 并记录日志。
 - ERROR 级别日志自动附加完整调用栈：`platform/logging` 在最外层 handler 统一包装（跳过 slog/logging 内部帧，首帧为业务调用点），text 格式在记录行后缩进多行输出、json 格式为带 `\n` 转义的 `stack` 字符串字段；WARN/INFO 与访问日志不附加，调用方显式传入 stack（panic 恢复、作业 panic）时原样保留、不重复采集。HTTP 请求处理 panic 由 `transport/middleware.Recovery`（全局中间件最外层，替换 `gin.Recovery`）用 slog 记录完整栈（`debug.Stack()`，含 goroutine 头）并返回统一 500 `internal_error`，响应已写出不覆盖，客户端断开按 WARN 记录摘要且不打印栈；后台作业/周期任务 panic 同样记录完整栈。
 - 错误码、状态码、JSON 字段保持 `docs/API.md` 契约不变；公开用户 DTO 不含 `is_super_admin`。
+- 独立 IP 访问日志（数据库）：表 `timeline.access_logs` 由 `platform/accesslog` 独占写入与逻辑清理；`internal/app.NewAccessLogStore` 在组合根创建进程唯一实例（`cmd/server` 不直接依赖该平台包），同时注入 bootstrap/full 两个 `server.New`（作为 `middleware.AccessSink`）与周期任务。`transport/middleware.AccessLog` 在请求完成后写应用日志并通过 `Store.Write` 非阻塞入队（`accesslog.Entry`：ip/method/path/status/latency_ms/user_id/request_id/at）；后台协程按「满 100 条或 1 秒」批量 `CopyFrom` 写入，队列（4096）满或数据库不可用时丢弃并计入 `Dropped()`，写入失败限频告警（每分钟最多一条），绝不阻塞请求；`Store.Close` 排空队列并冲刷缓冲，`main` 在关闭连接池之前调用。`internal/app/jobs.go` 注册周期任务 `access_log_cleanup`（每 1 小时，首次在启动 1 小时后运行），调用 `Store.CleanupExpired(ctx, now)` 分批把 `created_at < now-30天` 的未清理行置 `is_deleted=TRUE`（只逻辑删除，不物理 DELETE）。管理端列表只读查询由 `modules/admin/repo`（显式只读跨表例外）完成，`NOT is_deleted` 过滤；本包是 `TestSQLLocation` 的平台表白名单例外（与 audit/settings 同模式）。
 
 **时间**
 
@@ -167,15 +168,15 @@ cmd/server ──▶ internal/app
 | Policy | 链（外→内） | 适用 |
 | --- | --- | --- |
 | `Public` | `Ready` | `/healthz`、`/readyz`、`GET /auth/config` 等无需身份的入口 |
-| `Optional` | `Ready → ResolveSession` | 公开 GET 与 `GET /auth/csrf`（游客可读，登录用户带 viewer_state） |
-| `Login` | `… → RequireLogin` | 已登录只读：`/auth/me`、`/me/*`、通知、关注申请、关注时间线、SSE 事件流（`GET /api/v1/events`） |
+| `Optional` | `Ready → ResolveSession` | 仅 `GET /auth/csrf`（登录/注册前签发双提交 CSRF；游客可读） |
+| `Login` | `… → RequireLogin` | 全部业务只读（未登录什么都看不到，统一 401）：`/auth/me`、`/me/*`、通知、关注申请、关注时间线、SSE 事件流（`GET /api/v1/events`），以及时间线、搜索、标签、帖子与历史、评论、个人主页、关注/粉丝、公开网盘、附件与衍生文件 |
 | `HumanWrite` | `… → RequireLogin → RequireCSRF` | 业务写 POST |
 | `AdminRead` | `… → RequireLogin → RequireAdmin` | 管理后台 GET |
 | `AdminWrite` | `AdminRead → RequireCSRF` | 普通管理 POST |
 | `SuperAdminWrite` | `AdminWrite → RequireSuperAdmin` | `grant-admin` / `revoke-admin`（CSRF 在超管校验之前，保持现有错误语义） |
 | `GuestWrite` | `Ready → GuestCSRF` | `POST /auth/register`、`POST /auth/login` |
 
-`ResolveSession` 每请求最多查一次会话并把 `model.Viewer`/`model.Session` 放入上下文；`RequireLogin/Admin/SuperAdmin` 只读上下文不查库。路由表是纯数据，`routes_test.go` 无数据库断言总数、Method+Path 唯一、非 GET 必须写策略、`/admin` 必须是 Admin/SuperAdmin 策略等。既有群聊完成后基线为 149 条；本轮个人网盘新增 11 条（GET 3 / POST 8：本人目录与文件、公开用户文件、文章精确解除），当前基线为 160 条（GET 61 / POST 99），已由 `routes_test.go` 的方法分布与策略计数断言核对。
+`ResolveSession` 每请求最多查一次会话并把 `model.Viewer`/`model.Session` 放入上下文；`RequireLogin/Admin/SuperAdmin` 只读上下文不查库。路由表是纯数据，`routes_test.go` 无数据库断言总数、Method+Path 唯一、非 GET 必须写策略、`/admin` 必须是 Admin/SuperAdmin 策略等。当前基线为 163 条（GET 62 / POST 101），策略计数为 Public 1（`/auth/config`）、Optional 1（`/auth/csrf`）、GuestWrite 2（登录/注册）、Login 40、HumanWrite 63、AdminRead 20（新增 `GET /admin/access-logs`）、AdminWrite 34、SuperAdminWrite 2，已由 `routes_test.go` 的方法分布、策略计数与「游客仅可访问认证接口」断言核对；未登录访问其余 `/api/v1` 路由一律 401 `unauthenticated`。
 
 ## 8. 架构守卫
 
@@ -186,7 +187,7 @@ cmd/server ──▶ internal/app
 | 1 | 模块四层 import 限制：`modules/*/domain` 不 import gin/net/http/pgx/database/sql；`app` 不 import gin/net/http/pgx 且字符串字面量不含 SQL 关键字；`repo` 不 import gin/net/http；`http` 不 import pgx/database/sql |
 | 2 | 模块互斥：`internal/modules/x/**` 不 import `internal/modules/y`（x≠y） |
 | 3 | 依赖方向：`server` 不 import modules/transport-router；`transport/router` 不 import modules；`shared`/`platform` 不 import modules/transport/server |
-| 4 | SQL 位置：SQL 关键字只允许 `modules/*/repo/**`、`platform/{jobs,audit,settings,migrate}/**` 与 `internal/testkit/**`（测试基础设施显式例外；新增例外必须在此登记并说明理由） |
+| 4 | SQL 位置：SQL 关键字只允许 `modules/*/repo/**`、`platform/{jobs,audit,settings,migrate,accesslog}/**` 与 `internal/testkit/**`（`accesslog` 独占 `access_logs` 表写入/清理，与 audit/settings 同模式；新增例外必须在此登记并说明理由） |
 | 5 | Gin 位置：`gin.Context` 只允许 `modules/*/http/**`、`transport/**`、`server` |
 | 6 | 时间位置：`time.Now()` 只允许 `platform/{clock,id,logging}/**` 与 `transport/middleware/accesslog.go`；SQL 时间函数只允许 `platform/migrate/**` |
 | 7 | 事务原语：`Begin/Commit/Rollback` 只允许 `platform/{db,migrate,jobs}`（迁移器与作业运行器需要自管理事务；业务层必须走 `db.TxManager.WithTx`） |
@@ -197,7 +198,7 @@ cmd/server ──▶ internal/app
 
 ## 9. 迁移状态
 
-- 迁移文件按文件名追加执行，记录于 `timeline.schema_migrations`；当前仓库包含 `0001`–`0026`，其中 `0026_drive_files` 已提交并在隔离测试 schema 成功执行；部署实例是否已应用以实际执行记录为准。
+- 迁移文件按文件名追加执行，记录于 `timeline.schema_migrations`；当前仓库包含 `0001`–`0028`，其中 `0026_drive_files`、`0027_registration_review`、`0028_access_logs` 已在隔离测试 schema 成功执行；部署实例是否已应用以实际执行记录为准。
 - SSE 实时推送（`platform/eventbus` + `modules/realtime`）为进程内存结构与 SSE 通道，不涉及任何表结构变更，本轮无新增迁移（`0001`–`0024` 不变）。
 - 迁移器 v2（`platform/migrate`）支持首行 `-- timeline:no-transaction`：该文件语句不包事务，用于 `CREATE INDEX CONCURRENTLY`；此类迁移必须幂等（`IF NOT EXISTS`），失败后按顺序人工核对重跑，迁移器不自动回滚。`CONCURRENTLY` 失败留下的 INVALID 索引处置见 `DEPLOYMENT.md` 第 6 章。
 - `0011_drop_time_defaults`：移除 43 个业务时间列的 `DEFAULT now()`，`schema_migrations.applied_at` 为唯一白名单；必须在应用侧“所有写路径显式传时间”上线后执行。
@@ -216,6 +217,7 @@ cmd/server ──▶ internal/app
 - `0024_user_banner`（普通事务）：`"user".users` 新增 `banner_url`/`banner_attachment_id`，`attachments_purpose_check` 重建为含 `banner`；无回填、不建 `banner_attachment_id` 索引。
 - `0025_group_chat`（普通事务）：新增 `timeline.group_conversations`（owner/`status` CHECK `active|dissolved`/`last_message_id`）、`timeline.group_members`（两级角色 CHECK、成员级 `last_read_message_id`/`hidden_message_id` 游标、`left_at` 逻辑删除；UNIQUE`(group_id, user_id)` + 两个 `left_at IS NULL` 部分索引）与 `timeline.group_messages`（`richtext` 固定格式、`published|recalled` CHECK、`(group_id, id DESC)` 索引）；`ai_behavior_settings` 加 `allow_group_message`（默认 FALSE）；`ai_tasks` 的 `trigger_type` CHECK 扩展 `group_mention`/`group_schedule`、`action_type` CHECK 扩展 `group_message`（DROP+ADD 同名约束）。无外键、无业务时间默认值、无物理删除、无回填。
 - `0026_drive_files`（普通事务）：新增 `timeline.drive_folders` 与 `timeline.drive_files` 及约束/索引；系统目录 `(owner_id, system_key='post')` 唯一，文件默认私密、根目录 `folder_id NULL`；按评审约定只回填有效且仍被草稿/版本引用的 `post` 附件到上传者默认文章目录，统一私密、幂等、固定迁移初始时间，不改既有业务时间，不回填头像/横幅/无引用临时附件；无外键、无物理删除、无业务时间默认值。
+- `0028_access_logs`（普通事务）：新增 `timeline.access_logs`（ip/method/path/status/latency_ms/user_id/request_id/is_deleted/created_at，status 与 latency_ms CHECK；无外键、无时间默认值）及 `active_id`/`ip`/`user`/`retention` 四个部分索引；管理端只读查询与周期任务逻辑清理共用。
 - **执行顺序**：先切换迁移器 v2（支持 no-transaction），再应用 `0013`/`0014`；旧的事务式迁移器执行 `CREATE INDEX CONCURRENTLY` 会失败。单个升级窗口内按文件名顺序执行；当前仓库迁移至 `0026`，失败时按 `DEPLOYMENT.md` 第 6、9 章人工核对。
 
 ## 10. 当前改造进度（refactor 分支）
@@ -225,7 +227,7 @@ cmd/server ──▶ internal/app
 - 新增 SSE 实时推送（2026-10-23）：`platform/db.AfterCommit` 提交后回调、`platform/eventbus` 进程内按用户事件总线、`shared/contracts.RealtimePublisher` 端口与 `modules/realtime`（仅 app+http）承载 Login 策略的 `GET /api/v1/events`；notice/dm 在事务提交后发布实时信号，前端保留轮询兜底；单实例前提（不支持多实例负载均衡 SSE，扩展路径为替换 Broker 实现），无新增迁移。
 - 架构守卫：`go test ./internal/architecture` 全绿；扫描范围含新树、`cmd/`、`internal/server` 与 `internal/testkit` 显式例外，新增 `cmd/server` import 白名单、事务原语与遗留符号规则（详见第 8 章）。
 - 本次行为修复（审查问题）：AI 候选范围/目标作者二次授权、任务失败自动重试与 reconcile、记忆沉淀合法值与来源失效复核、`model_override`、联网搜索有限工具轮次、`global_public` 候选与评论/回复开关语义、停机二次校验与暂停范围、发帖限频兜底、搜索 trigram 查询形态、附件/引帖校验事务化、附件清理两步端口流程与头像兜底、作业 Reactivate/人工重试 500/GetJob 404、bootstrap `/api` 503、路由注册竞态、审计单写、资料统计口径、登录标识索引写法、架构守卫扩展与 `0016` 迁移。
-- 个人网盘（2026-11-10）已落地：现有 media 内增加 `drive_folders`/`drive_files` 目录与文件元数据、默认文章目录和公开控制，多文章附件鉴权/清理/后台关联投影已切换到 content 的草稿与版本关联；前端 `/drive`、`/users/:username/drive` 与文章网盘选择器已实现，`TestDriveIntegration` 覆盖上传自动入库、公开冲突、文章降级撤销公开、跨用户隔离、网盘删除保留引用与精确解除。路由基线 160 条、单元/集成测试与前端构建均已通过；完整 P0 人工验收仍待执行。
+- 个人网盘（2026-11-10）已落地：现有 media 内增加 `drive_folders`/`drive_files` 目录与文件元数据、默认文章目录和公开控制，多文章附件鉴权/清理/后台关联投影已切换到 content 的草稿与版本关联；前端 `/drive`、`/users/:username/drive` 与文章网盘选择器已实现，`TestDriveIntegration` 覆盖上传自动入库、公开冲突、文章降级撤销公开、跨用户隔离、网盘删除保留引用与精确解除。路由基线 163 条、单元/集成测试与前端构建均已通过；完整 P0 人工验收仍待执行。
 - 待完成：SQL/索引性能验证（`EXPLAIN`、对账任务）；完整 P0/SEC 人工验收与部署机复演（`docs/ACCEPTANCE.md`、`docs/DEPLOYMENT.md`）。
 
 ## 11. 架构不变式（DoD 摘录）
@@ -243,6 +245,8 @@ cmd/server ──▶ internal/app
 
 | 日期 | 版本 | 变更内容 |
 | --- | --- | --- |
+| 2026-12-20 | 0.7.3 | 需求基线更新至 0.37.0：IP 访问日志由文件改为数据库存储——新增 `platform/accesslog`（独占 `timeline.access_logs` 写入、批量 CopyFrom、有界队列、逻辑清理）、`app.NewAccessLogStore` 组合根工厂与周期任务 `access_log_cleanup`（每小时，30 天前记录 `is_deleted=TRUE`，不物理 DELETE）；§6 错误规范日志条目改为数据库方案，§8 规则 4 登记 `platform/accesslog` 白名单；§7 路由基线更新为 163 条（GET 62 / AdminRead 20，新增 `GET /admin/access-logs`）；§9 补 `0028_access_logs`。 |
+| 2026-12-20 | 0.7.2 | 需求基线更新至 0.36.0：§7 路由策略同步未登录门禁——Optional 仅保留 `GET /auth/csrf`，Login 扩为全部业务只读（时间线、搜索、标签、帖子与历史、评论、主页、关注/粉丝、公开网盘、附件与衍生文件），游客仅可访问 `/auth/config`、`/auth/csrf`、`/auth/login`、`/auth/register`；路由基线 162 条与策略计数更新；§6 补充独立 IP 访问日志（`LOG_FILE` 同级 `access/yyyyMMdd/access.log`，JSON Lines，含 IP，保留 30 天，启动时与每小时自动清理过期目录）。 |
 | 2026-10-18 | 0.3.1 | 同步 ERROR 日志调用栈与 panic 恢复：§2 目录结构 `transport/middleware` 补 `Recovery`；§6 错误规范补充 ERROR 日志自动带完整调用栈（text 记录后多行缩进 / json `stack` 字段、首帧为业务调用点、WARN/INFO 与访问日志不附加）、HTTP 请求 panic 由 `transport/middleware.Recovery` 记录完整栈并返回统一 500 `internal_error`（已写出不覆盖、客户端断开按 WARN 无栈）、后台作业/周期任务 panic 记录完整栈；分层、依赖边界与数据所有权不变。 |
 | 2026-10-18 | 0.3.0 | SQL 最简原则改造同步：§9 迁移状态更新到 `0001`–`0020` 并说明 `0017`–`0020`（查询索引批次、冗余/无效索引删除、`author_is_ai` 快照列 + 回填、`attachment_usage` 配额冗余表）；§10 进度更新迁移范围；数据所有权与依赖边界不变（新增 `shared/search` 纯函数辅助包；`attachment_usage` 归 media、`author_is_ai` 随所属内容表由 content/social 写）。 |
 | 2026-10-18 | 0.2.0 | 重构完成 + 本次行为修复同步：§2 目录按实际结构修正（`app` 无独立 `bootstrap.go`，Bootstrap 在 `app.go`；补 `readers.go`/`adapters.go`、`shared/format`、`shared/view`、`internal/architecture`、`internal/testkit`）；§3 修正 `cmd/server` 实际 import 白名单（`app`、`platform/{config,db,id,logging,migrate,storage}`、`server`）；§8 守卫改为覆盖新树/`cmd/`/`internal/server` 与 `internal/testkit` 例外，新增 import 白名单、事务原语与遗留符号规则，删除“旧包待删除”表述；§9 迁移补 `0016_review_fixes` 并明确 INVALID 索引处置与 `pg_trgm` schema 要求；§10 进度更新为“目标架构完成 + 本次行为修复清单 + 待完成项”。 |

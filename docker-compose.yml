@@ -36,7 +36,8 @@ services:
       - ./deploy/data/uploads:/data/uploads
       - ./deploy/data/logs:/data/logs
     # 标准输出通道使用 json-file 驱动并限制轮转，避免长期运行写满宿主机磁盘；
-    # 文件通道由应用按 yyyyMMdd 目录管理，清理由部署方负责。
+    # 文件通道由应用按 yyyyMMdd 目录管理（/data/logs/yyyyMMdd/），清理由部署方负责；
+    # 独立 IP 访问日志写入数据库 timeline.access_logs，保留 30 天由周期任务逻辑清理。
     logging:
       driver: json-file
       options:

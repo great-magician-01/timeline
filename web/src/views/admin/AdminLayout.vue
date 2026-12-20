@@ -45,6 +45,7 @@ const GROUPS: NavGroup[] = [
     label: '运维',
     items: [
       { label: '全局任务', to: '/admin/tasks', icon: 'list' },
+      { label: '访问日志', to: '/admin/access-logs', icon: 'scroll' },
       { label: '审计日志', to: '/admin/audit', icon: 'scroll' },
       { label: '系统设置', to: '/admin/settings', icon: 'toggle' },
     ],

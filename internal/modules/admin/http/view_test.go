@@ -125,3 +125,30 @@ func TestWebSearchViewNeverExposesSecret(t *testing.T) {
 		t.Fatal("应返回掩码")
 	}
 }
+
+func TestAccessLogViewGuestAndUser(t *testing.T) {
+	createdAt := time.Date(2026, 12, 20, 10, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	item := app.AccessLogItem{
+		ID: 123, IP: "203.0.113.9", Method: "GET", Path: "/api/v1/timeline",
+		Status: 200, LatencyMS: 12, RequestID: "req-1", CreatedAt: createdAt,
+	}
+	guest := accessLogView(item)
+	if guest.ID != "123" || guest.IP != "203.0.113.9" || guest.User != nil || guest.CreatedAt == "" {
+		t.Fatalf("游客访问日志视图不符: %+v", guest)
+	}
+	raw, err := json.Marshal(guest)
+	if err != nil {
+		t.Fatalf("序列化失败: %v", err)
+	}
+	if string(raw) != "" && (len(raw) == 0 || json.Valid(raw) == false) {
+		t.Fatalf("访问日志视图应为合法 JSON: %s", raw)
+	}
+	uid := int64(1001)
+	item.UserID = &uid
+	item.Username = "alice"
+	item.Nickname = "Alice"
+	withUser := accessLogView(item)
+	if withUser.User == nil || withUser.User.ID != "1001" || withUser.User.Username != "alice" || withUser.User.Nickname != "Alice" {
+		t.Fatalf("登录用户摘要不符: %+v", withUser.User)
+	}
+}

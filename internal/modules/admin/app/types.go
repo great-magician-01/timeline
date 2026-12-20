@@ -33,6 +33,8 @@ type (
 	TasksQuery = repo.TaskFilter
 	// AuditQuery 是审计日志列表过滤条件。
 	AuditQuery = repo.AuditFilter
+	// AccessLogsQuery 是 IP 访问日志列表过滤条件。
+	AccessLogsQuery = repo.AccessLogFilter
 
 	// UserStats 是用户详情页统计。
 	UserStats = repo.UserStats
@@ -48,6 +50,8 @@ type (
 	TaskItem = repo.TaskRow
 	// AuditItem 是审计日志行。
 	AuditItem = repo.AuditRow
+	// AccessLogItem 是 IP 访问日志行。
+	AccessLogItem = repo.AccessLogRow
 	// JobSnapshot 是作业端口返回的快照。
 	JobSnapshot = contracts.JobSnapshot
 )

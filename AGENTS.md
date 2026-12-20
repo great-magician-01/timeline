@@ -66,13 +66,15 @@ docs                   需求、API、数据模型、部署、验收等权威文
 
 - `domain`：实体不变式、状态机和纯校验；`app`：用例、事务边界、取时和端口调用；`repo`：唯一业务 SQL 层；`http`：Gin handler、参数解析、错误映射和 DTO。
 - Gin、`net/http` 只允许出现在 `modules/*/http`、`transport/*` 和 `server`。`domain`/`app`/`repo` 不得依赖 Gin，`app`/`domain` 不得 import pgx。
-- SQL、Scan、`FOR UPDATE` 只写在 `modules/*/repo`。平台 `jobs`/`audit`/`settings`/`migrate` 各自管理对应表；`internal/testkit` 是测试基础设施例外。
+- SQL、Scan、`FOR UPDATE` 只写在 `modules/*/repo`。平台 `jobs`/`audit`/`settings`/`migrate`/`accesslog` 各自管理对应表；`internal/testkit` 是测试基础设施例外。
 - repo 不得直接访问其他模块的表，禁止 `modules/x` import `modules/y`。跨模块读写通过 `shared/contracts` 中的窄接口和数据结构，由组合根注入。
 - 事务由 app 通过 `platform/db.TxManager.WithTx` 编排，app 不直接调用 `pool.Begin/Commit/Rollback`；repo 使用 `db.ExecutorFrom(ctx, pool)` 复用当前事务。
 - 路由只在 `transport/router` 注册，通过 Policy 决定认证、CSRF 等中间件链；handler 不自行拼装这些中间件。
 - 全系统固定 `Asia/Shanghai`。业务取时只能使用 `platform/clock`，app 每个事务取一次 `now` 并显式传给 repo；数据库不提供业务时间默认值，业务 SQL 不使用 `now()`、`CURRENT_DATE`、`::date` 或 `interval`。
 - SSE 只发送提示信号，不携带内容载荷。实时事件必须通过 `platform/db.AfterCommit` 在事务提交后发布；回滚、幂等跳过、策略拒绝或接收者无效时不得发布。SSE 传输只放在 `modules/realtime`。
 - 使用项目初始化的 `slog.Logger`，不得记录密钥或敏感请求头。ERROR 日志自动附加调用栈；panic 统一由 `transport/middleware.Recovery` 和 `platform/jobs` 恢复并记录，不向客户端泄露细节，不使用只写 stderr 的 `gin.Recovery`。
+- 独立 IP 访问日志写入 `timeline.access_logs`：由 `platform/accesslog` 独占批量写入与 30 天保留期逻辑清理（`is_deleted=TRUE`，禁止物理 DELETE），`internal/app.NewAccessLogStore` 在组合根创建进程唯一实例并注入 `server.New`；管理端只读列表由 admin read-model 查询。周期任务 `access_log_cleanup` 每小时执行，不要在别处另建写入器或清理协程。
+- 未登录什么都看不到：除 `/auth/config`、`/auth/csrf`、`/auth/login`、`/auth/register` 外，新增路由一律使用需登录策略（不得用 `Optional`/`Public` 暴露业务读取）；前端路由守卫默认拒绝，未登录只渲染登录/注册页。
 - 后台任务必须有限重试、可恢复且幂等；AI、媒体或记忆任务失败不得回滚已成功的普通业务操作。
 - 修改结构后运行 `go test ./internal/architecture`，不要绕过守卫复制旧模式。
 

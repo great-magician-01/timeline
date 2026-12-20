@@ -177,6 +177,7 @@ func (stubHandler) ListTasks(c *gin.Context)                { c.Header("X-Handle
 func (stubHandler) RetryTask(c *gin.Context)                { c.Header("X-Handler", "reached") }
 func (stubHandler) CancelTask(c *gin.Context)               { c.Header("X-Handler", "reached") }
 func (stubHandler) ListAuditLogs(c *gin.Context)            { c.Header("X-Handler", "reached") }
+func (stubHandler) ListAccessLogs(c *gin.Context)           { c.Header("X-Handler", "reached") }
 func (stubHandler) GetSettings(c *gin.Context)              { c.Header("X-Handler", "reached") }
 func (stubHandler) UpdateSettings(c *gin.Context)           { c.Header("X-Handler", "reached") }
 func (stubHandler) GetWebSearchSettings(c *gin.Context)     { c.Header("X-Handler", "reached") }
@@ -323,7 +324,7 @@ func TestPolicyMiddlewareChains(t *testing.T) {
 		wantChain string
 	}{
 		{"Public 不解析会话", http.MethodGet, "/api/v1/auth/config", ""},
-		{"Optional 解析可选会话", http.MethodGet, "/api/v1/timeline", "session"},
+		{"Optional 解析可选会话", http.MethodGet, "/api/v1/auth/csrf", "session"},
 		{"Login 要求登录", http.MethodGet, "/api/v1/auth/me", "session,login"},
 		{"HumanWrite 登录加 CSRF", http.MethodPost, "/api/v1/posts", "session,login,csrf"},
 		{"AdminRead 管理员只读", http.MethodGet, "/api/v1/admin/overview", "session,login,admin"},

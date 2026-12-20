@@ -210,3 +210,44 @@ func (s *Service) ListAuditLogs(ctx context.Context, query AuditQuery) (Page[Aud
 	}
 	return pageOf(items, query.Limit, func(item AuditItem) int64 { return item.ID }), nil
 }
+
+// ListAccessLogs 分页读取 IP 访问日志；过滤条件在此归一化并校验，非法值在触库前返回 invalid。
+func (s *Service) ListAccessLogs(ctx context.Context, query AccessLogsQuery) (Page[AccessLogItem], error) {
+	ip := strings.TrimSpace(query.IP)
+	if len(ip) > 64 {
+		return Page[AccessLogItem]{}, apperr.Invalid("IP 地址过长")
+	}
+	method := strings.ToUpper(strings.TrimSpace(query.Method))
+	switch method {
+	case "", "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS":
+	default:
+		return Page[AccessLogItem]{}, apperr.Invalid("method 不合法")
+	}
+	statusClass := strings.ToLower(strings.TrimSpace(query.StatusClass))
+	switch statusClass {
+	case "", "2xx", "3xx", "4xx", "5xx":
+	default:
+		return Page[AccessLogItem]{}, apperr.Invalid("status_class 只能是 2xx、3xx、4xx 或 5xx")
+	}
+	path, err := normalizeKeyword(query.Path)
+	if err != nil {
+		return Page[AccessLogItem]{}, err
+	}
+	user := strings.TrimSpace(query.User)
+	if len([]rune(user)) > 64 {
+		return Page[AccessLogItem]{}, apperr.Invalid("用户名过长")
+	}
+	items, err := s.read.ListAccessLogs(ctx, AccessLogsQuery{
+		IP:          ip,
+		Method:      method,
+		StatusClass: statusClass,
+		Path:        path,
+		User:        user,
+		Cursor:      query.Cursor,
+		Limit:       query.Limit,
+	})
+	if err != nil {
+		return Page[AccessLogItem]{}, wrapInternal(err)
+	}
+	return pageOf(items, query.Limit, func(item AccessLogItem) int64 { return item.ID }), nil
+}

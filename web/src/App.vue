@@ -13,7 +13,6 @@ import { startRealtime, stopRealtime } from './composables/realtime'
 import { messageState, startMessagePolling, stopMessagePolling } from './stores/messages'
 import { groupState, startGroupPolling, stopGroupPolling } from './stores/groups'
 import { notificationState, startNotificationPolling, stopNotificationPolling } from './stores/notifications'
-import { registrationOpen } from './stores/site'
 import { ui } from './styles/ui'
 
 interface NavEntry {
@@ -31,6 +30,19 @@ interface NavGroup {
 
 const route = useRoute()
 const router = useRouter()
+
+// 未登录或会话失效（登出、401）时立即回到登录页；首次导航由路由守卫拦截。
+// 登录/注册页本身（guestOnly）不跳转，避免循环。
+watch(
+  [() => authState.ready, () => authState.user],
+  ([ready, current]) => {
+    if (!ready || current) return
+    if (route.meta.guestOnly) return
+    const target = route.fullPath
+    void router.replace({ name: 'login', query: target === '/' ? {} : { redirect: target } })
+  },
+  { immediate: true },
+)
 
 // 通知、私信与群聊未读轮询只对登录用户开启（三个独立接口、独立徽章）；
 // SSE 实时信号与轮询并存：信号降低延迟，轮询作为断线兜底
@@ -61,24 +73,21 @@ onUnmounted(() => {
 const user = computed(() => authState.user)
 const isAdmin = computed(() => user.value?.role === 'admin')
 const isAdminRoute = computed(() => route.path.startsWith('/admin'))
-// 导航与 docs/PAGES_AND_PERMISSIONS.md §3 一致：游客只有时间线、搜索、登录与注册
+// 导航与 docs/PAGES_AND_PERMISSIONS.md §3 一致：未登录不渲染任何导航（只显示登录/注册页）
 const navGroups = computed<NavGroup[]>(() => {
-  const browse: NavEntry[] = [{ label: '首页', to: '/', icon: 'home' }]
-  if (!user.value) {
-    browse.push({ label: '登录', to: '/login', icon: 'user' })
-    // 注册关闭时隐藏入口；仍保留登录（docs/PAGES_AND_PERMISSIONS.md §3.1）
-    // 空库尚未初始化时，即使关闭注册也要保留入口，保证首个超级管理员能完成初始化
-    if (registrationOpen.value) browse.push({ label: '注册', to: '/register', icon: 'user-plus' })
-    return [{ label: '浏览', items: browse }]
-  }
-  browse.push(
-    { label: '关注', to: '/following', icon: 'users' },
-    { label: '通知', to: '/notifications', icon: 'bell', badge: notificationState.unread },
-    { label: '私信', to: '/messages', icon: 'message', badge: messageState.unread },
-    { label: '群聊', to: '/groups', icon: 'users', badge: groupState.unread },
-  )
+  const current = user.value
+  if (!current) return []
   const groups: NavGroup[] = [
-    { label: '浏览', items: browse },
+    {
+      label: '浏览',
+      items: [
+        { label: '首页', to: '/', icon: 'home' },
+        { label: '关注', to: '/following', icon: 'users' },
+        { label: '通知', to: '/notifications', icon: 'bell', badge: notificationState.unread },
+        { label: '私信', to: '/messages', icon: 'message', badge: messageState.unread },
+        { label: '群聊', to: '/groups', icon: 'users', badge: groupState.unread },
+      ],
+    },
     {
       label: '创作',
       items: [
@@ -93,7 +102,7 @@ const navGroups = computed<NavGroup[]>(() => {
         { label: '我的收藏', to: '/bookmarks', icon: 'bookmark' },
         { label: '我的网盘', to: '/drive', icon: 'folder' },
         { label: '关注申请', to: '/follow-requests', icon: 'user-plus' },
-        { label: '我的主页', to: `/users/${user.value.username}`, icon: 'user' },
+        { label: '我的主页', to: `/users/${current.username}`, icon: 'user' },
       ],
     },
   ]
@@ -103,19 +112,14 @@ const navGroups = computed<NavGroup[]>(() => {
 })
 
 const tabNav = computed<NavEntry[]>(() => {
-  if (!user.value) {
-    return [
-      { label: '首页', to: '/', icon: 'home' },
-      { label: '搜索', to: '/search', icon: 'search' },
-      { label: '登录', to: '/login', icon: 'user' },
-    ]
-  }
+  const current = user.value
+  if (!current) return []
   return [
     { label: '首页', to: '/', icon: 'home' },
     { label: '搜索', to: '/search', icon: 'search' },
     { label: '通知', to: '/notifications', icon: 'bell', badge: notificationState.unread },
     { label: '私信', to: '/messages', icon: 'message', badge: messageState.unread },
-    { label: '我的', to: `/users/${user.value.username}`, icon: 'user' },
+    { label: '我的', to: `/users/${current.username}`, icon: 'user' },
   ]
 })
 
@@ -215,6 +219,42 @@ const shellClass = computed(() => [
 
 <template>
   <div>
+    <!-- 未登录：什么都不展示，仅渲染登录/注册页（无侧栏、搜索、导航与业务内容） -->
+    <template v-if="authState.ready && !user">
+      <div class="flex min-h-screen flex-col">
+        <header class="flex items-center justify-between px-4 py-3 shell-down:px-3">
+          <RouterLink
+            to="/login"
+            class="flex min-w-0 items-center gap-[10px] text-ink hover:no-underline"
+            aria-label="时间线"
+          >
+            <BrandMark class="size-[30px] flex-none" />
+            <span class="text-[17px] font-extrabold tracking-[0.04em]">时间线</span>
+          </RouterLink>
+          <ThemePicker />
+        </header>
+        <main class="mx-auto w-full max-w-[620px] flex-1 px-4 pb-10 pt-6 shell-down:px-3 shell-down:pt-4">
+          <!-- 仅 guestOnly 页面（登录/注册）可见；会话失效瞬间即使是旧路由也不渲染任何业务页面 -->
+          <RouterView v-if="route.meta.guestOnly" v-slot="{ Component, route: viewRoute }">
+            <Transition name="tl-page" mode="out-in">
+              <div :key="viewRoute.path" class="contents">
+                <component :is="Component" />
+              </div>
+            </Transition>
+          </RouterView>
+        </main>
+      </div>
+      <ToastHost />
+      <ConfirmDialog />
+    </template>
+
+    <!-- 登录态引导中：不渲染任何业务内容，避免未登录内容闪现 -->
+    <div v-else-if="!authState.ready" :class="[ui.loadingRow, 'min-h-screen']">
+      <span :class="[ui.spinner]" aria-hidden="true"></span> 载入中…
+    </div>
+
+    <!-- 已登录：完整应用壳 -->
+    <template v-else>
     <!-- 壳宽度：宽屏约 3/5 视口（上限 1760px）；移动端由 shell-down 改为单列 -->
     <div :class="shellClass">
       <aside class="sticky top-0 flex h-screen flex-col pb-3 pt-[14px] shell-down:hidden">
@@ -255,8 +295,7 @@ const shellClass = computed(() => [
         </nav>
 
         <div class="mt-auto pt-3">
-          <p v-if="!authState.ready" :class="[ui.muted, 'mx-3 my-0']">载入中…</p>
-          <div v-else-if="user" :class="ui.account">
+          <div v-if="user" :class="ui.account">
             <RouterLink
               :to="`/users/${user.username}`"
               class="flex min-w-0 flex-1 items-center gap-[10px] text-ink hover:no-underline"
@@ -275,16 +314,6 @@ const shellClass = computed(() => [
             >
               <AppIcon name="sliders" :size="18" />
             </RouterLink>
-          </div>
-          <div v-else :class="[ui.account, 'hover:bg-transparent']">
-            <p :class="[ui.muted, 'm-0 flex-1 text-[12.5px] leading-[1.6]']">
-              {{
-                registrationOpen
-                  ? '帖子、评论与 AI 功能需要登录后使用。'
-                  : '注册暂时关闭；浏览公开内容无需登录。'
-              }}
-            </p>
-            <RouterLink :class="[ui.button, ui.buttonPrimary, ui.buttonSmall]" to="/login">登录</RouterLink>
           </div>
         </div>
       </aside>
@@ -410,5 +439,6 @@ const shellClass = computed(() => [
     <!-- 全局反馈：Toast 与确认对话框各挂载一次（docs/DESIGN_SYSTEM.md §9.6、§9.7） -->
     <ToastHost />
     <ConfirmDialog />
+    </template>
   </div>
 </template>

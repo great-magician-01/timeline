@@ -4,10 +4,12 @@ import (
 	"context"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/great-magician-01/timeline/internal/app"
+	"github.com/great-magician-01/timeline/internal/platform/accesslog"
 	"github.com/great-magician-01/timeline/internal/platform/db"
 	"github.com/great-magician-01/timeline/internal/server"
 )
@@ -24,6 +26,8 @@ type Server struct {
 	App     *app.App
 	BaseURL string
 	Engine  *gin.Engine
+	// AccessLog 是接入服务的 IP 访问日志写入/清理器（短刷新间隔，便于集成测试断言）。
+	AccessLog *accesslog.Store
 
 	httpServer *httptest.Server
 }
@@ -54,8 +58,12 @@ func NewServerFromEnv(t *testing.T, env *Env, options ServerOptions) *Server {
 	readiness.SetPool(env.Pool)
 	readiness.MarkMigrationsDone()
 
-	srv := server.New(env.Config, env.Log, readiness)
-	application, err := app.New(env.Config, env.Log, readiness, env.IDs, env.Store, srv.Engine())
+	accessStore := accesslog.NewStore(readiness, env.IDs, env.Log, env.Clock,
+		accesslog.WithFlushInterval(10*time.Millisecond))
+	t.Cleanup(func() { _ = accessStore.Close() })
+
+	srv := server.New(env.Config, env.Log, readiness, accessStore)
+	application, err := app.New(env.Config, env.Log, readiness, env.IDs, env.Store, accessStore, srv.Engine())
 	if err != nil {
 		t.Fatalf("装配测试应用失败: %v", err)
 	}
@@ -72,6 +80,7 @@ func NewServerFromEnv(t *testing.T, env *Env, options ServerOptions) *Server {
 		App:        application,
 		BaseURL:    httpServer.URL,
 		Engine:     srv.Engine(),
+		AccessLog:  accessStore,
 		httpServer: httpServer,
 	}
 	if options.StartRunner {
@@ -92,6 +101,3 @@ func (s *Server) Client(t *testing.T) *Client {
 
 // Routes 返回已注册的全部 Gin 路由，供路由矩阵/CSRF 覆盖断言使用。
 func (s *Server) Routes() []gin.RouteInfo { return s.Engine.Routes() }
-
-// HTTPClient 返回底层 httptest 服务，供需要自定义 handler 的测试使用。
-func (s *Server) HTTPClient() *httptest.Server { return s.httpServer }

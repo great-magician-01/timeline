@@ -1,9 +1,9 @@
 # Timeline 接口设计（REST API 清单）
 
 > **文档状态**：设计基线，持续更新  
-> **文档版本**：0.15.1  
+> **文档版本**：0.15.3  
 > **最近更新**：2026-12-20  
-> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.35.0  
+> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.37.0  
 > **关联文档**：[数据模型设计](DATA_MODEL.md)、[核心状态机与流程](WORKFLOWS.md)、[页面与权限设计](PAGES_AND_PERMISSIONS.md)  
 > **用途**：前后端接口对接、接口实现与验收用例的依据
 
@@ -38,7 +38,7 @@
 2. Cookie 属性包含 `HttpOnly`、`Secure`（生产）、`SameSite=Lax`；会话在登出、账号停用、密码重置时即时失效。
 3. CSRF 防护：`GET /api/v1/auth/csrf` 返回 `csrf_token`；登录响应和 `/auth/me` 也返回当前会话的 `csrf_token`。前端在所有非 GET 请求中通过 `X-CSRF-Token` 头回传；缺失或不匹配返回 403 `csrf_failed`。
 4. 登录、注册发生前没有用户会话，使用 `/auth/csrf` 签发的 HttpOnly 游客 CSRF Cookie 做双提交校验；登录后改用与服务端会话绑定的 CSRF 令牌。
-5. 未登录访问需要认证的接口返回 401 `unauthenticated`。
+5. 未登录访问需要认证的接口返回 401 `unauthenticated`。未登录时什么都看不到：除 `GET /auth/config`、`GET /auth/csrf`、`POST /auth/login`、`POST /auth/register` 外，全部 `/api/v1` 接口（含时间线、搜索、标签、帖子与历史、评论、个人主页、关注/粉丝、公开网盘、附件与衍生文件）均要求登录，游客请求一律返回 401 `unauthenticated`。
 
 ### 2.4 权限处理
 
@@ -130,8 +130,8 @@
 
 | 方法 | 路径 | 说明 | 权限 |
 | --- | --- | --- | --- |
-| GET | `/api/v1/auth/csrf` | 获取 CSRF 令牌；有效会话返回会话令牌，游客签发双提交 Cookie 与令牌 | 所有人 |
-| GET | `/api/v1/auth/config` | 公开认证配置：`registration_enabled`（是否开放注册）；不再返回 `bootstrap_required` | 所有人 |
+| GET | `/api/v1/auth/csrf` | 获取 CSRF 令牌；有效会话返回会话令牌，游客签发双提交 Cookie 与令牌 | 所有人（游客可用） |
+| GET | `/api/v1/auth/config` | 公开认证配置：`registration_enabled`（是否开放注册）；不再返回 `bootstrap_required` | 所有人（游客可用） |
 | POST | `/api/v1/auth/register` | 注册：`username`、`email`、`password`；返回 `201 {"user": private_user}`，新账号固定 `role=user`、`status=pending`（待管理员审核），不自动登录；`admin` 为系统保留用户名（400 `validation_failed`） | 游客 |
 | POST | `/api/v1/auth/login` | 登录：`identifier`（用户名或邮箱）、`password`；返回 `user`（private_user，含 `is_super_admin`）和 `csrf_token`；待审核返回 403 `account_pending`、已拒绝返回 403 `account_rejected`、已停用返回 403 `account_suspended` | 游客 |
 | POST | `/api/v1/auth/logout` | 注销当前会话 | 登录用户 |
@@ -156,13 +156,13 @@
 
 | 方法 | 路径 | 说明 | 权限 |
 | --- | --- | --- | --- |
-| GET | `/api/v1/users/:username` | 个人主页资料：user_brief、简介、计数、`follow_state`（`none`/`following`/`pending`/`incoming_pending`）、`is_suspended` | 所有人 |
+| GET | `/api/v1/users/:username` | 个人主页资料：user_brief、简介、计数、`follow_state`（`none`/`following`/`pending`/`incoming_pending`）、`is_suspended` | 登录用户 |
 | POST | `/api/v1/users/me` | 修改昵称、简介；头像通过 `POST /attachments` 的 `purpose=avatar` 上传后自动写回；主页横幅通过 `purpose=banner` 上传后自动写回 | 登录用户 |
 | POST | `/api/v1/users/me/banner/delete` | 移除主页横幅：清空 `banner_url` 与附件引用，主页回退默认占位；返回更新后的本人 user | 登录用户 |
-| GET | `/api/v1/users/:username/posts` | 主页时间线：`tab=posts\|replies\|reposts`，游标分页，按访问者权限过滤；`tab=posts` 第一页额外返回 `pinned_posts`（按展示顺序的置顶帖，普通流已排除） | 所有人 |
-| GET | `/api/v1/users/:username/followers` | 粉丝列表（仅生效关系） | 所有人 |
-| GET | `/api/v1/users/:username/following` | 关注列表（仅生效关系） | 所有人 |
-| GET | `/api/v1/users/search` | `q` 关键词搜索用户 | 所有人 |
+| GET | `/api/v1/users/:username/posts` | 主页时间线：`tab=posts\|replies\|reposts`，游标分页，按访问者权限过滤；`tab=posts` 第一页额外返回 `pinned_posts`（按展示顺序的置顶帖，普通流已排除） | 登录用户 |
+| GET | `/api/v1/users/:username/followers` | 粉丝列表（仅生效关系） | 登录用户 |
+| GET | `/api/v1/users/:username/following` | 关注列表（仅生效关系） | 登录用户 |
+| GET | `/api/v1/users/search` | `q` 关键词搜索用户 | 登录用户 |
 | GET | `/api/v1/users/me/follow-settings` | 查询是否开启关注审批 | 登录用户 |
 | POST | `/api/v1/users/me/follow-settings` | `require_follow_approval` 开关 | 登录用户 |
 | GET | `/api/v1/users/me/dm-settings` | 查询私信接收策略 `dm_policy`（`all`/`following`/`mutual`/`none`） | 登录用户 |
@@ -224,11 +224,11 @@
 
 | 方法 | 路径 | 说明 | 权限 |
 | --- | --- | --- | --- |
-| GET | `/api/v1/timeline` | 全站时间线：`filter=all\|human\|ai` | 所有人，按权限过滤 |
+| GET | `/api/v1/timeline` | 全站时间线：`filter=all\|human\|ai` | 登录用户，按权限过滤 |
 | GET | `/api/v1/timeline/following` | 关注时间线（仅生效关注） | 登录用户 |
-| GET | `/api/v1/tags/:name/posts` | 标签聚合（仅已发布、有权限内容） | 所有人 |
-| GET | `/api/v1/tags/suggest` | 标签自动补全：`q`；不泄露非公开帖标签 | 所有人 |
-| GET | `/api/v1/search/posts` | 帖子搜索：`q`（正文关键词、话题标签） | 所有人，按权限过滤 |
+| GET | `/api/v1/tags/:name/posts` | 标签聚合（仅已发布、有权限内容） | 登录用户 |
+| GET | `/api/v1/tags/suggest` | 标签自动补全：`q`；不泄露非公开帖标签 | 登录用户 |
+| GET | `/api/v1/search/posts` | 帖子搜索：`q`（正文关键词、话题标签） | 登录用户，按权限过滤 |
 
 搜索结果不包含草稿、未发布定时帖、历史版本和已删除内容。
 
@@ -377,7 +377,7 @@
 
 1. 上传校验大小、类型和实际内容；超限返回 413/415，超过存储配额返回 413 `content_too_large`。单文件/请求上限、存储配额与上传限频均可由管理后台系统设置即时调整；429 响应带 `Retry-After`。
 2. `source=post` 总是获取或创建本人 `system_key=post` 的“文章附件”目录并写入其中，不能指定其他目录；`source=drive` 可传本人有效 `folder_id`，缺省/空值表示根目录。两种来源的新文件均为 `visibility=private`，上传成功即进入本人网盘，后续放弃草稿不会自动删除。
-3. `purpose=avatar/banner` 不创建网盘条目，也不接受 `source/folder_id`。头像由客户端在上传前编辑并导出 512×512 方形图（WebP，回退 PNG）后按普通附件上传，服务端不裁剪、不保留原图用于再次编辑；上传成功后自动写回当前用户头像。横幅仅接受图片（非图片 400），上传成功后同事务写回 `users.banner_url`。二者公开可读且不计入临时附件清理候选。
+3. `purpose=avatar/banner` 不创建网盘条目，也不接受 `source/folder_id`。头像由客户端在上传前编辑并导出 512×512 方形图（WebP，回退 PNG）后按普通附件上传，服务端不裁剪、不保留原图用于再次编辑；上传成功后自动写回当前用户头像。横幅仅接受图片（非图片 400），上传成功后同事务写回 `users.banner_url`。二者对登录用户可读（未登录一律 401）且不计入临时附件清理候选。
 4. 从网盘选择文件加入文章不调用上传接口，继续通过文章创建/更新的 `attachment_ids` 提交；服务端校验归属、有效状态、用途和公开冲突。同一文件可被多篇文章复用，不复制文件或重复计配额。
 5. 公开文件加入仅关注者/仅自己文章返回 409 `drive_visibility_conflict`；文章公开降级或删除时，同事务把相关 `drive_files.visibility` 改为 `private`，不自动恢复。
 
@@ -394,7 +394,7 @@
 | POST | `/api/v1/drive/files/:id` | 修改本人文件级别：`visibility=private/public`；公开前检查全部当前文章/草稿引用 | 文件所有者 |
 | POST | `/api/v1/drive/files/:id/move` | 移动文件：`folder_id`（字符串或 null）；只改变目录，不改变公开级别 | 文件所有者 |
 | POST | `/api/v1/drive/files/:id/delete` | 逻辑删除网盘条目，不解除文章/草稿/历史引用；无引用后按清理规则失效附件 | 文件所有者 |
-| GET | `/api/v1/users/:username/drive/files` | 指定用户公开有效文件的游标列表，可按公开相关 `folder_id` 过滤；响应额外含 `folders`（有公开文件的目录摘要，`id` 为 null 表示根目录）且不含容量；只返回安全 DTO | 所有人 |
+| GET | `/api/v1/users/:username/drive/files` | 指定用户公开有效文件的游标列表，可按公开相关 `folder_id` 过滤；响应额外含 `folders`（有公开文件的目录摘要，`id` 为 null 表示根目录）且不含容量；只返回安全 DTO | 登录用户 |
 
 网盘通用权限与错误：
 
@@ -538,12 +538,15 @@ AI 任务的重试与取消使用独立路径（`ai_tasks` 与后台作业是两
 | GET | `/api/v1/admin/ai-calls` | AI 调用记录列表（每次模型调用/每次 HTTP 重试一条）：`ai_id`、`provider_id`、`task_id`、`status`、`error_type`、`from`/`to` 时间范围、游标分页 |
 | GET | `/api/v1/admin/ai-calls/:id` | 调用详情：预设与模型、参数快照、请求内容与响应内容（按截断规则）、Token 用量、耗时、状态与错误；绝不返回 API Key |
 | GET | `/api/v1/admin/audit-logs` | 审计日志：`action_type`（含 `user_grant_admin`/`user_revoke_admin`）、`admin`、游标分页 |
+| GET | `/api/v1/admin/access-logs` | IP 访问日志（只读，AdminRead）：`ip`（精确）、`method`（GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS）、`status_class`（`2xx`/`3xx`/`4xx`/`5xx`）、`path`（大小写不敏感子串，≤100 字符）、`user`（用户名精确，忽略大小写）、游标分页；返回 `{id, ip, method, path, status, latency_ms, user?: {id, username, nickname}, request_id, created_at}`，未登录请求省略 `user`；已逻辑清理记录不返回 |
 | GET | `/api/v1/admin/settings` | 系统设置：注册开关、全局 AI 开关、单文件/请求上限、存储配额、发帖与上传限频、临时附件保留期、调用记录截断与保留期 |
 | POST | `/api/v1/admin/settings` | 修改设置；字段同 GET，传入任意子集，即时生效 |
 | GET | `/api/v1/admin/settings/web-search` | 全局网页搜索配置：`base_url`、`configured`、`usable`、`api_key_masked`；不返回明文、密文 |
 | POST | `/api/v1/admin/settings/web-search` | 保存全局独立搜索配置：`base_url`、只写 `api_key`、`clear_api_key`；密钥为空表示保持不变 |
 | POST | `/api/v1/admin/ai/global-stop` | 全局紧急停止 |
 | POST | `/api/v1/admin/ai/global-start` | 解除全局停止 |
+
+**IP 访问日志查询（`GET /api/v1/admin/access-logs`）**：使用 `AdminRead` 策略（游客 401、普通用户与 AI 403）；只读 `timeline.access_logs` 中 `NOT is_deleted` 的行，按 `id DESC` 游标分页（`limit` 1–50、`cursor`）。过滤参数均为可选：`ip` 精确匹配、`method` 合法 HTTP 方法、`status_class` 仅接受 `2xx`/`3xx`/`4xx`/`5xx`、`path` 按关键词做大小写不敏感子串匹配（`%`/`_` 按字面量，长度 ≤100 字符）、`user` 按用户名精确匹配（忽略大小写）；非法值返回 400 `invalid_request`。访问日志由全局中间件在请求完成后经有界队列异步批量入库（不阻塞请求，队列满或数据库不可用时丢弃并限频告警），不记录请求头、Cookie 与请求体；每条记录保留 30 天，后台周期任务 `access_log_cleanup` 每小时把早于当前时间 30 天的未清理记录分批置 `is_deleted=TRUE`（逻辑删除，不做物理 DELETE），清理后的记录不再出现在列表中。
 
 系统设置字段：`registration_enabled`、`ai_global_enabled`、`max_upload_bytes`、`max_request_bytes`、`storage_quota_bytes`、`post_rate_limit`、`post_rate_window_seconds`、`upload_rate_limit`、`upload_rate_window_seconds`、`temp_attachment_retention_hours`、`call_log_max_bytes`、`call_log_retention_days`。
 
@@ -575,6 +578,8 @@ AI 行为的 `allow_web_search` 默认 `false`，只控制正式决策调用的�
 
 | 日期 | 版本 | 变更内容 |
 | --- | --- | --- |
+| 2026-12-20 | 0.15.3 | 需求基线更新至 0.37.0：新增管理端只读 IP 访问日志接口 `GET /api/v1/admin/access-logs`（AdminRead；ip/method/status_class/path/user 过滤与游标分页；返回 IP、方法、路径、状态码、耗时、登录用户摘要、请求 ID 与时间，游客请求省略 user；已逻辑清理记录不返回）；路由基线更新为 163 条（GET 62 / POST 101），AdminRead 20 条。IP 访问日志由中间件异步批量写入数据库 `timeline.access_logs`，保留 30 天，周期任务每小时逻辑清理。 |
+| 2026-12-20 | 0.15.2 | 需求基线更新至 0.36.0：未登录时什么都看不到——§2 通用约定补充除 `/auth/config`、`/auth/csrf`、`/auth/login`、`/auth/register` 外全部接口要求登录（游客 401 `unauthenticated`）；接口清单中时间线、搜索、标签、帖子与历史、评论、个人主页、关注/粉丝、公开网盘、附件与衍生文件的权限统一由「所有人」改为「登录用户」；路由策略计数 Optional 仅剩 1 条（`/auth/csrf`），Login 40 条。 |
 | 2026-12-20 | 0.15.1 | 需求基线更新至 0.35.0；§13.1 上传规则说明头像由客户端编辑导出 512×512 方形图（WebP，回退 PNG）后按既有 `purpose=avatar` 上传，服务端不裁剪、不保留原图用于再次编辑；§17 待细化拆出头像尺寸处理已确定、仅保留默认头像策略。接口路径、字段与错误码不变。 |
 | 2026-12-19 | 0.15.0 | 需求基线更新至 0.34.0；`GET /auth/config` 移除 `bootstrap_required`；注册改为固定待审核（`role=user`、`status=pending`），不再产生超级管理员、空库不再忽略注册开关，`admin` 为保留用户名；登录新增 403 `account_pending` / `account_rejected`；新增管理端 `POST /admin/users/:id/approve` 与 `/reject`（`AdminWrite`、仅 pending 可审核、409 `invalid_state`、审计 `user_approve`/`user_reject`）；固定管理员 `admin` 由启动自动初始化，随机密码仅首次创建输出控制台不写日志；旧版首注册超管降级为普通用户；后台用户列表 `status` 支持 `pending`/`rejected`。 |
 | 2026-10-18 | 0.7.5 | 纯转发接口补全响应契约（修复“点击转发只有计数+1”的前端可见性缺陷）：`POST /posts/:id/repost` 返回新增 `repost: {id, created_at}`，供前端即时插入转发项；`/unrepost` 仍返回 `{reposted, repost_count}`。同步说明重新转发会刷新转发时间、关注时间线的纯转发项严格按关注集合过滤。 |

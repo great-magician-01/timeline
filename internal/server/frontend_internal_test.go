@@ -167,7 +167,7 @@ func TestBuiltFrontendServesSPAAndAssets(t *testing.T) {
 	if _, built := web.Dist(); !built {
 		t.Skip("web/dist 未构建（缺少 index.html），本用例只覆盖已构建分支")
 	}
-	srv := New(&config.Config{LogLevel: "debug"}, discardLogger(), stubReadiness{ready: true})
+	srv := New(&config.Config{LogLevel: "debug"}, discardLogger(), stubReadiness{ready: true}, nil)
 	do := func(path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		resp := httptest.NewRecorder()

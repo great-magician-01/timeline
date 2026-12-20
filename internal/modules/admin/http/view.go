@@ -385,6 +385,49 @@ func auditLogView(item app.AuditItem) AuditLogView {
 	return out
 }
 
+// ===== IP 访问日志 =====
+
+// AccessLogUserView 是访问日志中的登录用户摘要（未登录时整个 user 字段省略）。
+type AccessLogUserView struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
+	Nickname string `json:"nickname"`
+}
+
+// AccessLogView 是 IP 访问日志列表项。
+type AccessLogView struct {
+	ID        string             `json:"id"`
+	IP        string             `json:"ip"`
+	Method    string             `json:"method"`
+	Path      string             `json:"path"`
+	Status    int                `json:"status"`
+	LatencyMS int64              `json:"latency_ms"`
+	User      *AccessLogUserView `json:"user,omitempty"`
+	RequestID string             `json:"request_id"`
+	CreatedAt string             `json:"created_at"`
+}
+
+func accessLogView(item app.AccessLogItem) AccessLogView {
+	out := AccessLogView{
+		ID:        httpx.FormatID(item.ID),
+		IP:        item.IP,
+		Method:    item.Method,
+		Path:      item.Path,
+		Status:    item.Status,
+		LatencyMS: item.LatencyMS,
+		RequestID: item.RequestID,
+		CreatedAt: httpx.FormatTime(item.CreatedAt),
+	}
+	if item.UserID != nil {
+		out.User = &AccessLogUserView{
+			ID:       httpx.FormatID(*item.UserID),
+			Username: item.Username,
+			Nickname: item.Nickname,
+		}
+	}
+	return out
+}
+
 // ===== 系统设置与网页搜索 =====
 
 // settingsView 把设置快照转为管理接口字段（与旧 settings.Values.ToMap 形状一致）。

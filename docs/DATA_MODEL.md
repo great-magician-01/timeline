@@ -1,9 +1,9 @@
 # Timeline 数据模型设计
 
 > **文档状态**：设计基线，持续更新  
-> **文档版本**：0.16.0  
-> **最近更新**：2026-12-19  
-> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.34.0  
+> **文档版本**：0.17.0  
+> **最近更新**：2026-12-20  
+> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.37.0  
 > **关联文档**：[页面与权限设计](PAGES_AND_PERMISSIONS.md)、[核心状态机与流程](WORKFLOWS.md)  
 > **用途**：数据库迁移、接口设计、后台任务和验收用例的依据
 
@@ -103,7 +103,7 @@
 - **群聊（`timeline`）**：`group_conversations`、`group_members`、`group_messages`
 - **AI 配置（`timeline`）**：`model_providers`、`ai_profiles`、`ai_model_settings`、`ai_behavior_settings`
 - **AI 运行（`timeline`）**：`ai_tasks`、`ai_task_memory_refs`、`ai_call_logs`、`ai_action_counters`、`ai_memories`、`ai_memory_sources`
-- **平台与运维（`timeline`）**：`background_jobs`、`system_settings`、`admin_audit_logs`
+- **平台与运维（`timeline`）**：`background_jobs`、`system_settings`、`admin_audit_logs`、`access_logs`（`0028`）
 
 ## 6. 详细定义
 
@@ -227,7 +227,7 @@
 - `id`：主键。
 - `uploader_id`：上传者，指向 `"user".users`。
 - `post_id`：旧单帖关联字段，允许为空；自个人网盘与多文章复用起仅保留兼容信息，不再作为附件访问、引用判断或清理的事实来源，运行期关联查询使用 `post_version_attachments` / `post_draft_attachments`。
-- `purpose`：`post`、`avatar`、`banner`（`0024` 加入 banner；CHECK 约束 `attachments_purpose_check` 兜底）。头像与横幅附件公开可读，post 附件继承所属帖子可见性。
+- `purpose`：`post`、`avatar`、`banner`（`0024` 加入 banner；CHECK 约束 `attachments_purpose_check` 兜底）。头像与横幅附件对登录用户可读（未登录 401），post 附件继承所属帖子可见性并按登录用户可见性过滤。
 - `kind`：`image`、`video`、`file`。
 - `original_filename`、`media_type`、`size_bytes`。
 - `storage_key`：本地卷内的安全存储键。
@@ -554,6 +554,18 @@
 - 使用 `ON CONFLICT DO NOTHING` 或未处理行过滤保证幂等；不改既有附件、草稿、版本或用户的业务时间。新增目录/文件行的迁移初始时间使用固定字面量，不使用数据库时间函数。
 - 这是迁移默认不回填业务数据的显式评审例外，依据是保持既有文章附件在新网盘与多关联鉴权下可管理；不得借回填把任何存量文件公开。
 
+### 6.40 access_logs（`timeline`，`0028` 新增）
+
+- `id`：主键（雪花 ID，JSON 字符串化）。
+- `ip`：客户端 IP 文本（按 `TRUSTED_PROXIES` 解析真实来源）；`method`、`path`：HTTP 方法与请求路径（不含查询串、请求头、Cookie 与请求体）。
+- `status`、`latency_ms`：响应状态码（CHECK 0–599）与耗时毫秒（CHECK ≥ 0）。
+- `user_id`：可空的逻辑引用 `"user".users.id`（无外键）；未登录访问为 `NULL`，管理端以省略 `user` 摘要表示游客。
+- `request_id`：请求 ID（与应用日志 `request_id` 一致）。
+- `is_deleted`：逻辑删除标记，默认 FALSE；管理端列表只读 `NOT is_deleted` 行。
+- `created_at`：请求完成时间，应用 Clock 显式传入，无数据库默认值。
+- 索引：`access_logs_active_id (id DESC) WHERE NOT is_deleted`（管理端游标分页）、`access_logs_ip (ip, id DESC) WHERE NOT is_deleted`、`access_logs_user (user_id, id DESC) WHERE user_id IS NOT NULL AND NOT is_deleted`、`access_logs_retention (created_at, id) WHERE NOT is_deleted`（周期任务 `access_log_cleanup` 批量扫描）。
+- 保留 30 天：周期任务每小时将 `created_at < 当前时间 - 30 天` 的未清理行分批置 `is_deleted=TRUE`（只逻辑删除，不做物理 DELETE）；写入由 `platform/accesslog` 独占，管理端只读查询在 admin read-model。
+
 ## 7. 关系概览
 
 以下关系均为逻辑引用：只对引用列建立普通索引，数据库不定义外键约束，引用完整性由应用层在事务内维护。
@@ -572,6 +584,7 @@
 - `model_providers` 1—N `ai_model_settings` 与 `ai_tasks`。
 - `background_jobs` 以 `ref_type`/`ref_id` 弱引用对应实体。
 - `admin_audit_logs` 记录管理员对其他实体的处置。
+- `access_logs.user_id` 逻辑引用 `users.id`（可空，无外键），仅用于管理端访问日志展示登录用户摘要；用户行只逻辑删除，摘要按左连接读取。
 - 跨 schema 引用方向统一为：`timeline` 表引用 `"user".users`，`user` 内表不引用 `timeline` 表；引用只建普通索引，不建外键。
 
 ## 8. 关键索引与约束方向
@@ -653,6 +666,7 @@
 
 | 日期 | 版本 | 变更内容 |
 | --- | --- | --- |
+| 2026-12-20 | 0.17.0 | 需求基线更新至 0.37.0：新增 §6.40 `access_logs`（迁移 `0028`：ip/method/path/status/latency_ms/user_id/request_id/is_deleted/created_at，status/latency_ms CHECK，无外键、无时间默认值、无物理删除；管理端分页/IP/用户/保留期清理四个部分索引）；§1 平台表清单与 §7 关系概览同步；明确访问日志 30 天保留期由周期任务逻辑删除（`is_deleted=TRUE`）。 |
 | 2026-12-19 | 0.16.0 | 需求基线更新至 0.34.0；`users.status` 增加 `pending`/`rejected`（迁移 `0027_registration_review` 扩展状态与停用约束，不改存量数据）；`is_super_admin` 改为启动自动初始化的固定 `admin` 账号来源，旧版首注册超管在初始化时降级为普通用户；移除首注册超管说明；审计动作补充 `user_approve`、`user_reject`，`detail` 记录账号名与前后状态。 |
 | 2026-10-18 | 0.9.1 | 修复纯转发语义缺陷：§6.15 明确重新转发是同一 `reposts` 行的逻辑生效，取消后再次转发刷新 `created_at`/`updated_at`（时间线按最近一次转发时间排序展示），并补充 `is_active`/`updated_at` 与“转发时间由应用 Clock 显式传入”的既有约定；转发接口响应同步返回转发行 `id` 与时间（见 `API.md` §6.1）。 |
 | 2026-10-18 | 0.9.0 | SQL 最简原则改造（迁移 `0017`–`0020`）：①`posts`/`reposts` 新增 `author_is_ai` 快照列（`0019` 回填自 `users.is_ai`）并新增作者类型时间线索引（`0020`），替代应用层全量账号 ID 数组过滤；②新增 `attachment_usage` 配额冗余计数表（`0019` 回填），上传路径由实时 `SUM(size_bytes)` 改为 O(1) 计数；③`0017` 新增/替换查询索引（关注游标覆盖、评论作者/顶层/trigram、附件有效/清理候选/文件名 trigram、提及时间窗、后台作业 running、AI 任务 running/last_success、用户与标签搜索、引用帖、`ai_action_counters` 列序），`0018` 删除冗余/无查询索引；④个人主页统计只保留响应消费的 3 项（posts/followers/following）并各走单表索引；⑤§4.5 增加 `0019` 回填评审例外与 §8/§10 同步。 |

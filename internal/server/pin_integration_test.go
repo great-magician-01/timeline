@@ -69,6 +69,9 @@ func TestPinIntegration(t *testing.T) {
 	testkit.ExpectStatus(t, status, http.StatusUnauthorized, raw)
 	status, _, _, raw = bob.Call(http.MethodPost, "/api/v1/posts/"+postA+"/pin", true, nil)
 	testkit.ExpectStatus(t, status, http.StatusNotFound, raw)
+	// 未登录什么都看不到：游客读取主页帖子流 401
+	status, _, _, raw = guest.Call(http.MethodGet, "/api/v1/users/"+aliceName+"/posts", false, nil)
+	testkit.ExpectStatus(t, status, http.StatusUnauthorized, raw)
 
 	status, _, pinPayload, raw := alice.Call(http.MethodPost, "/api/v1/posts/"+postA+"/pin", true, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
@@ -85,7 +88,7 @@ func TestPinIntegration(t *testing.T) {
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 
 	// --- 主页第一页：pinned_posts 展示置顶帖，普通流不再重复 ---
-	first := profile(t, guest, aliceName)
+	first := profile(t, bob, aliceName)
 	pinList, _ := first["pinned_posts"].([]any)
 	if len(pinList) != 1 || testkit.MustString(t, pinList[0].(map[string]any), "id") != postA {
 		t.Fatalf("主页第一页应返回且仅返回置顶帖 A: %v", first)
@@ -126,7 +129,7 @@ func TestPinIntegration(t *testing.T) {
 	if len(reordered) != 3 {
 		t.Fatalf("排序响应应包含 3 条置顶帖: %v", reorderPayload)
 	}
-	if got := pinnedIDs(t, guest, aliceName); len(got) != 3 ||
+	if got := pinnedIDs(t, bob, aliceName); len(got) != 3 ||
 		got[0] != postC || got[1] != postA || got[2] != postB {
 		t.Fatalf("排序后置顶顺序应为 C、A、B，实际 %v", got)
 	}
@@ -146,14 +149,14 @@ func TestPinIntegration(t *testing.T) {
 	// --- 取消置顶：剩余顺序保持相对次序 ---
 	status, _, _, raw = alice.Call(http.MethodPost, "/api/v1/posts/"+postC+"/unpin", true, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
-	if got := pinnedIDs(t, guest, aliceName); len(got) != 2 || got[0] != postA || got[1] != postB {
+	if got := pinnedIDs(t, bob, aliceName); len(got) != 2 || got[0] != postA || got[1] != postB {
 		t.Fatalf("取消置顶后顺序应保持 A、B，实际 %v", got)
 	}
 
 	// --- 删除置顶帖：置顶自动失效 ---
 	status, _, _, raw = alice.Call(http.MethodPost, "/api/v1/posts/"+postA+"/delete", true, nil)
 	testkit.ExpectStatus(t, status, http.StatusNoContent, raw)
-	if got := pinnedIDs(t, guest, aliceName); len(got) != 1 || got[0] != postB {
+	if got := pinnedIDs(t, bob, aliceName); len(got) != 1 || got[0] != postB {
 		t.Fatalf("删除置顶帖后应只剩 B，实际 %v", got)
 	}
 
@@ -162,12 +165,12 @@ func TestPinIntegration(t *testing.T) {
 	status, _, _, raw = alice.Call(http.MethodPost, "/api/v1/posts/"+followersPostID+"/pin", true, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 
-	guestView := profile(t, guest, aliceName)
-	if testkit.ListContains(guestView, "id", followersPostID) {
-		t.Fatalf("游客不应看到仅关注者帖（置顶或普通流）: %v", guestView)
+	viewerView := profile(t, bob, aliceName)
+	if testkit.ListContains(viewerView, "id", followersPostID) {
+		t.Fatalf("未关注用户不应看到仅关注者帖（置顶或普通流）: %v", viewerView)
 	}
-	if guestPinned := pinnedIDs(t, guest, aliceName); len(guestPinned) != 1 || guestPinned[0] != postB {
-		t.Fatalf("游客视角应只看到公开置顶帖 B，实际 %v", guestPinned)
+	if viewerPinned := pinnedIDs(t, bob, aliceName); len(viewerPinned) != 1 || viewerPinned[0] != postB {
+		t.Fatalf("未关注用户视角应只看到公开置顶帖 B，实际 %v", viewerPinned)
 	}
 
 	status, _, _, raw = bob.Call(http.MethodPost, "/api/v1/users/"+aliceName+"/follow", true, nil)

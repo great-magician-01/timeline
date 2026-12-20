@@ -51,15 +51,20 @@ func TestContentIntegration(t *testing.T) {
 		t.Fatalf("正文应包含可点击的话题与提及链接: %s", html)
 	}
 
-	// 游客可见、未登录也能读
-	status, _, payload, raw = guest.Call(http.MethodGet, "/api/v1/posts/"+publicPostID, false, nil)
+	// 未登录什么都看不到：游客读取帖子、时间线与附件一律 401
+	status, _, _, raw = guest.Call(http.MethodGet, "/api/v1/posts/"+publicPostID, false, nil)
+	testkit.ExpectStatus(t, status, http.StatusUnauthorized, raw)
+	status, _, _, raw = guest.Call(http.MethodGet, "/api/v1/timeline?filter=all", false, nil)
+	testkit.ExpectStatus(t, status, http.StatusUnauthorized, raw)
+	// 登录后可见：非作者的登录用户可读公开帖与全站时间线
+	status, _, payload, raw = bob.Call(http.MethodGet, "/api/v1/posts/"+publicPostID, false, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
-	status, _, payload, raw = guest.Call(http.MethodGet, "/api/v1/timeline?filter=all", false, nil)
+	status, _, payload, raw = bob.Call(http.MethodGet, "/api/v1/timeline?filter=all", false, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 	if !testkit.ListContains(payload, "id", publicPostID) {
 		t.Fatalf("全站时间线应包含公开帖: %v", payload)
 	}
-	if _, _, _, raw := guest.Call(http.MethodGet, "/api/v1/timeline?filter=ai", false, nil); !strings.Contains(raw, `"items"`) {
+	if _, _, _, raw := bob.Call(http.MethodGet, "/api/v1/timeline?filter=ai", false, nil); !strings.Contains(raw, `"items"`) {
 		t.Fatalf("AI 筛选返回异常: %s", raw)
 	}
 
@@ -76,12 +81,14 @@ func TestContentIntegration(t *testing.T) {
 	}
 
 	// --- 标签聚合与搜索：权限过滤 ---
-	status, _, payload, raw = guest.Call(http.MethodGet, "/api/v1/tags/话题"+suffix+"/posts", false, nil)
+	status, _, _, raw = guest.Call(http.MethodGet, "/api/v1/tags/话题"+suffix+"/posts", false, nil)
+	testkit.ExpectStatus(t, status, http.StatusUnauthorized, raw)
+	status, _, payload, raw = bob.Call(http.MethodGet, "/api/v1/tags/话题"+suffix+"/posts", false, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 	if !testkit.ListContains(payload, "id", publicPostID) {
 		t.Fatalf("标签聚合应包含公开帖: %v", payload)
 	}
-	status, _, payload, raw = guest.Call(http.MethodGet, "/api/v1/search/posts?q="+keyword, false, nil)
+	status, _, payload, raw = bob.Call(http.MethodGet, "/api/v1/search/posts?q="+keyword, false, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 
 	// --- 仅关注者 / 仅自己可见性 ---
@@ -95,7 +102,7 @@ func TestContentIntegration(t *testing.T) {
 	followersPostID := testkit.MustString(t, testkit.MustNested(t, followersPostPayload, "post"), "id")
 
 	status, _, _, raw = guest.Call(http.MethodGet, "/api/v1/posts/"+followersPostID, false, nil)
-	testkit.ExpectStatus(t, status, http.StatusNotFound, raw)
+	testkit.ExpectStatus(t, status, http.StatusUnauthorized, raw)
 	status, _, _, raw = bob.Call(http.MethodGet, "/api/v1/posts/"+followersPostID, false, nil)
 	testkit.ExpectStatus(t, status, http.StatusNotFound, raw)
 
@@ -125,12 +132,12 @@ func TestContentIntegration(t *testing.T) {
 	privatePostID := testkit.MustString(t, testkit.MustNested(t, privatePostPayload, "post"), "id")
 	status, _, _, raw = bob.Call(http.MethodGet, "/api/v1/posts/"+privatePostID, false, nil)
 	testkit.ExpectStatus(t, status, http.StatusNotFound, raw)
-	status, _, searchPayload, raw := guest.Call(http.MethodGet, "/api/v1/search/posts?q="+keyword, false, nil)
+	status, _, searchPayload, raw := bob.Call(http.MethodGet, "/api/v1/search/posts?q="+keyword, false, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 	if testkit.ListContains(searchPayload, "id", privatePostID) {
 		t.Fatalf("搜索不得返回仅自己可见的帖子: %v", searchPayload)
 	}
-	status, _, _, raw = guest.Call(http.MethodGet, "/api/v1/search/posts?q=", false, nil)
+	status, _, _, raw = bob.Call(http.MethodGet, "/api/v1/search/posts?q=", false, nil)
 	testkit.ExpectStatus(t, status, http.StatusBadRequest, raw)
 
 	// 非公开帖不允许转发
@@ -174,7 +181,7 @@ func TestContentIntegration(t *testing.T) {
 		t.Fatalf("回复的 root_comment_id 应为顶层评论: %v", reply)
 	}
 
-	status, _, comments, raw := guest.Call(http.MethodGet, "/api/v1/posts/"+publicPostID+"/comments", false, nil)
+	status, _, comments, raw := bob.Call(http.MethodGet, "/api/v1/posts/"+publicPostID+"/comments", false, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 	if !testkit.ListContains(comments, "id", commentID) {
 		t.Fatalf("评论列表应包含顶层评论: %v", comments)
@@ -182,7 +189,7 @@ func TestContentIntegration(t *testing.T) {
 
 	status, _, _, raw = bob.Call(http.MethodPost, "/api/v1/comments/"+commentID+"/delete", true, nil)
 	testkit.ExpectStatus(t, status, http.StatusNoContent, raw)
-	status, _, comments, raw = guest.Call(http.MethodGet, "/api/v1/posts/"+publicPostID+"/comments", false, nil)
+	status, _, comments, raw = bob.Call(http.MethodGet, "/api/v1/posts/"+publicPostID+"/comments", false, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 	if !testkit.ListHasStatus(comments, "deleted") {
 		t.Fatalf("已删除评论应保留占位: %v", comments)
@@ -193,7 +200,7 @@ func TestContentIntegration(t *testing.T) {
 	if reposted, _ := repostPayload["reposted"].(bool); !reposted {
 		t.Fatalf("转发状态异常: %v", repostPayload)
 	}
-	status, _, timelinePayload, raw := guest.Call(http.MethodGet, "/api/v1/timeline?filter=all", false, nil)
+	status, _, timelinePayload, raw := bob.Call(http.MethodGet, "/api/v1/timeline?filter=all", false, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 	if !testkit.ListHasKind(timelinePayload, "repost") {
 		t.Fatalf("时间线应包含纯转发项: %v", timelinePayload)
@@ -240,7 +247,7 @@ func TestContentIntegration(t *testing.T) {
 	if !testkit.ListContains(drafts, "id", draftID) {
 		t.Fatalf("草稿列表应包含刚保存的草稿: %v", drafts)
 	}
-	status, _, _, raw = guest.Call(http.MethodGet, "/api/v1/posts/"+draftID, false, nil)
+	status, _, _, raw = carol.Call(http.MethodGet, "/api/v1/posts/"+draftID, false, nil)
 	testkit.ExpectStatus(t, status, http.StatusNotFound, raw)
 
 	status, _, scheduled, raw := alice.Call(http.MethodPost, "/api/v1/posts/"+draftID+"/schedule", true, map[string]any{
@@ -278,14 +285,14 @@ func TestContentIntegration(t *testing.T) {
 	if versionNumber < 2 {
 		t.Fatalf("已发布帖编辑后应生成新版本: %v", edited)
 	}
-	status, _, versions, raw := guest.Call(http.MethodGet, "/api/v1/posts/"+draftID+"/versions", false, nil)
+	status, _, versions, raw := bob.Call(http.MethodGet, "/api/v1/posts/"+draftID+"/versions", false, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 	items, _ := versions["items"].([]any)
 	if len(items) < 2 {
 		t.Fatalf("历史版本应至少有两条: %v", versions)
 	}
 	firstVersionID := items[len(items)-1].(map[string]any)["id"].(string)
-	status, _, _, raw = guest.Call(http.MethodGet, "/api/v1/posts/"+draftID+"/versions/"+firstVersionID, false, nil)
+	status, _, _, raw = bob.Call(http.MethodGet, "/api/v1/posts/"+draftID+"/versions/"+firstVersionID, false, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 	status, _, restored, raw := alice.Call(http.MethodPost,
 		"/api/v1/posts/"+draftID+"/versions/"+firstVersionID+"/restore", true, nil)
@@ -314,8 +321,11 @@ func TestContentIntegration(t *testing.T) {
 		"attachment_ids": []string{attachmentID},
 	})
 	testkit.ExpectStatus(t, status, http.StatusCreated, raw)
-	// 附件内容接口返回二进制，不走 JSON 解析。
-	rawStatus, contentType, bodyHead := guest.RawGET("/api/v1/attachments/" + attachmentID + "/content")
+	// 未登录不可读取附件；登录用户可读公开帖附件。附件内容接口返回二进制，不走 JSON 解析。
+	if guestStatus, _, _ := guest.RawGET("/api/v1/attachments/" + attachmentID + "/content"); guestStatus != http.StatusUnauthorized {
+		t.Fatalf("游客读取附件状态 = %d，期望 401", guestStatus)
+	}
+	rawStatus, contentType, bodyHead := bob.RawGET("/api/v1/attachments/" + attachmentID + "/content")
 	if rawStatus != http.StatusOK {
 		t.Fatalf("读取附件内容失败: status=%d", rawStatus)
 	}
@@ -344,8 +354,10 @@ func TestContentIntegration(t *testing.T) {
 
 	status, _, _, raw = admin.Call(http.MethodPost, "/api/v1/admin/posts/"+privatePostID+"/delete", true, nil)
 	testkit.ExpectStatus(t, status, http.StatusNoContent, raw)
-	// 普通入口（作者与游客）都不再可见；管理员保留审核可见性并看到 deleted 状态。
+	// 普通登录入口不再可见（游客仍是 401）；管理员保留审核可见性并看到 deleted 状态。
 	status, _, _, raw = guest.Call(http.MethodGet, "/api/v1/posts/"+privatePostID, false, nil)
+	testkit.ExpectStatus(t, status, http.StatusUnauthorized, raw)
+	status, _, _, raw = carol.Call(http.MethodGet, "/api/v1/posts/"+privatePostID, false, nil)
 	testkit.ExpectStatus(t, status, http.StatusNotFound, raw)
 	status, _, deletedView, raw := admin.Call(http.MethodGet, "/api/v1/posts/"+privatePostID, false, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
@@ -363,8 +375,10 @@ func TestContentIntegration(t *testing.T) {
 	status, _, _, raw = alice.Call(http.MethodPost, "/api/v1/posts/"+publicPostID+"/delete", true, nil)
 	testkit.ExpectStatus(t, status, http.StatusNoContent, raw)
 	status, _, _, raw = guest.Call(http.MethodGet, "/api/v1/posts/"+publicPostID, false, nil)
+	testkit.ExpectStatus(t, status, http.StatusUnauthorized, raw)
+	status, _, _, raw = bob.Call(http.MethodGet, "/api/v1/posts/"+publicPostID, false, nil)
 	testkit.ExpectStatus(t, status, http.StatusNotFound, raw)
-	status, _, timelinePayload, raw = guest.Call(http.MethodGet, "/api/v1/timeline?filter=all", false, nil)
+	status, _, timelinePayload, raw = bob.Call(http.MethodGet, "/api/v1/timeline?filter=all", false, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 	if testkit.ListContains(timelinePayload, "id", publicPostID) {
 		t.Fatalf("已删除帖子不应出现在时间线: %v", timelinePayload)

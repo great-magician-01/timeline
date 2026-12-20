@@ -121,3 +121,24 @@ func TestNormalizeKeywordBoundaries(t *testing.T) {
 		t.Fatalf("空白关键词应归一化为空: keyword=%q err=%v", keyword, err)
 	}
 }
+
+func TestListAccessLogsRejectsInvalidFilters(t *testing.T) {
+	cases := []struct {
+		name  string
+		query AccessLogsQuery
+	}{
+		{"IP 过长", AccessLogsQuery{IP: strings.Repeat("1", 65), Limit: 20}},
+		{"方法非法", AccessLogsQuery{Method: "TRACE", Limit: 20}},
+		{"状态类非法", AccessLogsQuery{StatusClass: "6xx", Limit: 20}},
+		{"路径关键词超长", AccessLogsQuery{Path: strings.Repeat("路", 101), Limit: 20}},
+		{"用户名过长", AccessLogsQuery{User: strings.Repeat("用", 65), Limit: 20}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newAdminTestEnv(t)
+			if _, err := env.service.ListAccessLogs(context.Background(), tc.query); !apperr.IsKind(err, apperr.KindInvalid) {
+				t.Fatalf("期望 invalid，实际: %v", err)
+			}
+		})
+	}
+}

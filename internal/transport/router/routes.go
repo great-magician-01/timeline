@@ -15,11 +15,12 @@ type Route struct {
 	Handler func(Deps) gin.HandlerFunc
 }
 
-// Routes 返回全部业务路由（162 条：群聊基线 149 条 + 个人网盘/公开文件 10 条
-// + 文章附件精确解除 1 条 + 注册审核通过/拒绝 2 条；新增业务接口时同步维护并更新 routes_test.go 的数量断言）。
+// Routes 返回全部业务路由（163 条：群聊基线 149 条 + 个人网盘/公开文件 10 条
+// + 文章附件精确解除 1 条 + 注册审核通过/拒绝 2 条 + 管理端 IP 访问日志 1 条；
+// 新增业务接口时同步维护并更新 routes_test.go 的数量断言）。
 func Routes() []Route {
 	return []Route{
-		// ---------- 公开 / 可选会话 ----------
+		// ---------- 认证公开（游客仅可见登录/注册所需配置与 CSRF） ----------
 		{http.MethodGet, "/auth/config", Public, func(d Deps) gin.HandlerFunc { return d.Auth.Config }},
 		{http.MethodGet, "/auth/csrf", Optional, func(d Deps) gin.HandlerFunc { return d.Auth.CSRF }},
 
@@ -117,24 +118,24 @@ func Routes() []Route {
 		{http.MethodPost, "/drive/files/:id/move", HumanWrite, func(d Deps) gin.HandlerFunc { return d.Media.MoveDriveFile }},
 		{http.MethodPost, "/drive/files/:id/delete", HumanWrite, func(d Deps) gin.HandlerFunc { return d.Media.DeleteDriveFile }},
 
-		// ---------- 公开读（可选会话获得 viewer_state） ----------
-		{http.MethodGet, "/users/search", Optional, func(d Deps) gin.HandlerFunc { return d.Auth.SearchUsers }},
-		{http.MethodGet, "/users/:username", Optional, func(d Deps) gin.HandlerFunc { return d.Auth.GetProfile }},
-		{http.MethodGet, "/users/:username/drive/files", Optional, func(d Deps) gin.HandlerFunc { return d.Media.ListPublicDriveFiles }},
-		{http.MethodGet, "/users/:username/posts", Optional, func(d Deps) gin.HandlerFunc { return d.Content.UserTimeline }},
-		{http.MethodGet, "/users/:username/followers", Optional, func(d Deps) gin.HandlerFunc { return d.Social.ListFollowers }},
-		{http.MethodGet, "/users/:username/following", Optional, func(d Deps) gin.HandlerFunc { return d.Social.ListFollowing }},
-		{http.MethodGet, "/posts/:id", Optional, func(d Deps) gin.HandlerFunc { return d.Content.GetPost }},
-		{http.MethodGet, "/posts/:id/versions", Optional, func(d Deps) gin.HandlerFunc { return d.Content.ListVersions }},
-		{http.MethodGet, "/posts/:id/versions/:version_id", Optional, func(d Deps) gin.HandlerFunc { return d.Content.GetVersion }},
-		{http.MethodGet, "/timeline", Optional, func(d Deps) gin.HandlerFunc { return d.Content.Timeline }},
-		{http.MethodGet, "/tags/suggest", Optional, func(d Deps) gin.HandlerFunc { return d.Content.SuggestTags }},
-		{http.MethodGet, "/tags/:name/posts", Optional, func(d Deps) gin.HandlerFunc { return d.Content.TagTimeline }},
-		{http.MethodGet, "/search/posts", Optional, func(d Deps) gin.HandlerFunc { return d.Content.SearchPosts }},
-		{http.MethodGet, "/posts/:id/comments", Optional, func(d Deps) gin.HandlerFunc { return d.Social.ListComments }},
-		{http.MethodGet, "/comments/:id/replies", Optional, func(d Deps) gin.HandlerFunc { return d.Social.ListReplies }},
-		{http.MethodGet, "/attachments/:id/content", Optional, func(d Deps) gin.HandlerFunc { return d.Media.Content }},
-		{http.MethodGet, "/attachments/:id/derivatives/:type", Optional, func(d Deps) gin.HandlerFunc { return d.Media.Derivative }},
+		// ---------- 登录后只读（未登录一律 401，游客不可见任何业务内容） ----------
+		{http.MethodGet, "/users/search", Login, func(d Deps) gin.HandlerFunc { return d.Auth.SearchUsers }},
+		{http.MethodGet, "/users/:username", Login, func(d Deps) gin.HandlerFunc { return d.Auth.GetProfile }},
+		{http.MethodGet, "/users/:username/drive/files", Login, func(d Deps) gin.HandlerFunc { return d.Media.ListPublicDriveFiles }},
+		{http.MethodGet, "/users/:username/posts", Login, func(d Deps) gin.HandlerFunc { return d.Content.UserTimeline }},
+		{http.MethodGet, "/users/:username/followers", Login, func(d Deps) gin.HandlerFunc { return d.Social.ListFollowers }},
+		{http.MethodGet, "/users/:username/following", Login, func(d Deps) gin.HandlerFunc { return d.Social.ListFollowing }},
+		{http.MethodGet, "/posts/:id", Login, func(d Deps) gin.HandlerFunc { return d.Content.GetPost }},
+		{http.MethodGet, "/posts/:id/versions", Login, func(d Deps) gin.HandlerFunc { return d.Content.ListVersions }},
+		{http.MethodGet, "/posts/:id/versions/:version_id", Login, func(d Deps) gin.HandlerFunc { return d.Content.GetVersion }},
+		{http.MethodGet, "/timeline", Login, func(d Deps) gin.HandlerFunc { return d.Content.Timeline }},
+		{http.MethodGet, "/tags/suggest", Login, func(d Deps) gin.HandlerFunc { return d.Content.SuggestTags }},
+		{http.MethodGet, "/tags/:name/posts", Login, func(d Deps) gin.HandlerFunc { return d.Content.TagTimeline }},
+		{http.MethodGet, "/search/posts", Login, func(d Deps) gin.HandlerFunc { return d.Content.SearchPosts }},
+		{http.MethodGet, "/posts/:id/comments", Login, func(d Deps) gin.HandlerFunc { return d.Social.ListComments }},
+		{http.MethodGet, "/comments/:id/replies", Login, func(d Deps) gin.HandlerFunc { return d.Social.ListReplies }},
+		{http.MethodGet, "/attachments/:id/content", Login, func(d Deps) gin.HandlerFunc { return d.Media.Content }},
+		{http.MethodGet, "/attachments/:id/derivatives/:type", Login, func(d Deps) gin.HandlerFunc { return d.Media.Derivative }},
 
 		// ---------- 管理员只读 ----------
 		{http.MethodGet, "/admin/overview", AdminRead, func(d Deps) gin.HandlerFunc { return d.Admin.GetOverview }},
@@ -154,6 +155,7 @@ func Routes() []Route {
 		{http.MethodGet, "/admin/ai-calls/:id", AdminRead, func(d Deps) gin.HandlerFunc { return d.Agent.GetCallLog }},
 		{http.MethodGet, "/admin/tasks", AdminRead, func(d Deps) gin.HandlerFunc { return d.Admin.ListTasks }},
 		{http.MethodGet, "/admin/audit-logs", AdminRead, func(d Deps) gin.HandlerFunc { return d.Admin.ListAuditLogs }},
+		{http.MethodGet, "/admin/access-logs", AdminRead, func(d Deps) gin.HandlerFunc { return d.Admin.ListAccessLogs }},
 		{http.MethodGet, "/admin/settings", AdminRead, func(d Deps) gin.HandlerFunc { return d.Admin.GetSettings }},
 		{http.MethodGet, "/admin/settings/web-search", AdminRead, func(d Deps) gin.HandlerFunc { return d.Admin.GetWebSearchSettings }},
 

@@ -36,6 +36,7 @@ import (
 	socialapp "github.com/great-magician-01/timeline/internal/modules/social/app"
 	socialhttp "github.com/great-magician-01/timeline/internal/modules/social/http"
 	socialrepo "github.com/great-magician-01/timeline/internal/modules/social/repo"
+	platformaccesslog "github.com/great-magician-01/timeline/internal/platform/accesslog"
 	platformaudit "github.com/great-magician-01/timeline/internal/platform/audit"
 	"github.com/great-magician-01/timeline/internal/platform/clock"
 	"github.com/great-magician-01/timeline/internal/platform/config"
@@ -93,7 +94,7 @@ func (a globalAIAdapter) EnableGlobalAI(ctx context.Context, actorID int64, at t
 // New 构造完整应用：平台依赖 → repo → 模块 app → 模块 http → 路由注册 → 作业注册。
 // engine 由 internal/server 提供（已装全局中间件/健康检查/前端托管）。
 func New(cfg *config.Config, log *slog.Logger, readiness *db.Readiness, ids IDGenerator,
-	store *storage.Store, engine *gin.Engine) (*App, error) {
+	store *storage.Store, accessLog *platformaccesslog.Store, engine *gin.Engine) (*App, error) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -325,7 +326,7 @@ func New(cfg *config.Config, log *slog.Logger, readiness *db.Readiness, ids IDGe
 	router.Register(engine, handlers, readiness)
 
 	// ── 作业与周期任务 ──
-	registerJobs(jobRunner, contentApp, mediaApp, agentApp)
+	registerJobs(jobRunner, contentApp, mediaApp, agentApp, accessLog, clk, moduleLog(logModuleJobs))
 
 	return newApp(engine, jobRunner, readiness, clk, moduleLog(logModuleApp),
 		func(ctx context.Context) (int64, int64, error) {

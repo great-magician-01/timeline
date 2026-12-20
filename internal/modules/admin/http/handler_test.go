@@ -21,6 +21,7 @@ func TestPageParamsValidation(t *testing.T) {
 		{"用户列表 limit 非数字", func(h *Handler, c *gin.Context) { h.ListUsers(c) }, "/api/v1/admin/users?limit=abc"},
 		{"任务列表 limit=0", func(h *Handler, c *gin.Context) { h.ListTasks(c) }, "/api/v1/admin/tasks?limit=0"},
 		{"审计列表 limit=-1", func(h *Handler, c *gin.Context) { h.ListAuditLogs(c) }, "/api/v1/admin/audit-logs?limit=-1"},
+		{"访问日志列表 limit=0", func(h *Handler, c *gin.Context) { h.ListAccessLogs(c) }, "/api/v1/admin/access-logs?limit=0"},
 		{"帖子列表 limit=100", func(h *Handler, c *gin.Context) { h.ListPosts(c) }, "/api/v1/admin/posts?limit=100"},
 		{"评论列表 limit 非数字", func(h *Handler, c *gin.Context) { h.ListComments(c) }, "/api/v1/admin/comments?limit=x"},
 		{"附件列表 limit=0", func(h *Handler, c *gin.Context) { h.ListAttachments(c) }, "/api/v1/admin/attachments?limit=0"},
@@ -48,6 +49,7 @@ func TestPageCursorValidation(t *testing.T) {
 		{"用户列表", func(h *Handler, c *gin.Context) { h.ListUsers(c) }},
 		{"任务列表", func(h *Handler, c *gin.Context) { h.ListTasks(c) }},
 		{"审计列表", func(h *Handler, c *gin.Context) { h.ListAuditLogs(c) }},
+		{"访问日志列表", func(h *Handler, c *gin.Context) { h.ListAccessLogs(c) }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

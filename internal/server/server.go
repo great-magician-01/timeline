@@ -45,7 +45,7 @@ type Server struct {
 
 // New 构造 slim server：引擎 + 全局中间件 + 健康检查 + 前端托管。
 // 业务路由由组合根通过 Engine() 注册后再 SwapHandler(app.Handler())。
-func New(cfg *config.Config, log *slog.Logger, readiness Readiness) *Server {
+func New(cfg *config.Config, log *slog.Logger, readiness Readiness, accessSink middleware.AccessSink) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -61,7 +61,7 @@ func New(cfg *config.Config, log *slog.Logger, readiness Readiness) *Server {
 	// Recovery 必须最外层：panic 用 slog 写入完整调用栈（文件通道 + 标准输出），
 	// 而 gin.Recovery 只写 stderr，无法进入按天文件日志。
 	s.engine.Use(middleware.Recovery(platformlogging.WithModule(log, logModuleHTTP)),
-		middleware.AccessLog(platformlogging.WithModule(log, logModuleHTTP)),
+		middleware.AccessLog(platformlogging.WithModule(log, logModuleHTTP), accessSink),
 		middleware.SecurityHeaders(), middleware.RequestID())
 	s.registerHealth()
 	s.registerFrontend()

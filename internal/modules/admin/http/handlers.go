@@ -377,6 +377,30 @@ func (h *Handler) ListAuditLogs(c *gin.Context) {
 	c.JSON(http.StatusOK, listResponse(page, func(item app.AuditItem) any { return auditLogView(item) }))
 }
 
+// ===== IP 访问日志 =====
+
+// ListAccessLogs 处理 GET /api/v1/admin/access-logs：支持 ip/method/status_class/path/user 过滤。
+func (h *Handler) ListAccessLogs(c *gin.Context) {
+	limit, cursor, ok := h.pageParams(c)
+	if !ok {
+		return
+	}
+	page, err := h.service.ListAccessLogs(c.Request.Context(), app.AccessLogsQuery{
+		IP:          strings.TrimSpace(c.Query("ip")),
+		Method:      strings.TrimSpace(c.Query("method")),
+		StatusClass: strings.TrimSpace(c.Query("status_class")),
+		Path:        strings.TrimSpace(c.Query("path")),
+		User:        strings.TrimSpace(c.Query("user")),
+		Cursor:      cursor,
+		Limit:       limit,
+	})
+	if err != nil {
+		h.fail(c, "查询 IP 访问日志失败", err)
+		return
+	}
+	c.JSON(http.StatusOK, listResponse(page, func(item app.AccessLogItem) any { return accessLogView(item) }))
+}
+
 // ===== 系统设置 =====
 
 // settingsPatchRequest 是管理后台提交的设置项；全部使用指针以支持部分更新。

@@ -139,10 +139,13 @@ func TestAccountIntegration(t *testing.T) {
 	}
 	status, _, _, raw = user.Call(http.MethodGet, "/api/v1/auth/me", false, nil)
 	testkit.ExpectStatus(t, status, http.StatusUnauthorized, raw)
-	status, _, payload, raw = guest.Call(http.MethodGet, "/api/v1/users/"+username, false, nil)
+	// 未登录什么都看不到：游客读取个人主页 401；登录用户可查看停用账号的只读资料。
+	status, _, _, raw = guest.Call(http.MethodGet, "/api/v1/users/"+username, false, nil)
+	testkit.ExpectStatus(t, status, http.StatusUnauthorized, raw)
+	status, _, payload, raw = admin.Call(http.MethodGet, "/api/v1/users/"+username, false, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 	if suspended := testkit.MustUser(t, payload)["is_suspended"]; suspended != true {
-		t.Fatalf("停用后公开资料应保留只读标识: %s", raw)
+		t.Fatalf("停用后资料应保留只读标识: %s", raw)
 	}
 
 	status, _, _, raw = admin.Call(http.MethodPost, "/api/v1/admin/users/"+idString+"/unsuspend", true, nil)

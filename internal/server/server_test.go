@@ -38,13 +38,13 @@ func (f fakeReadiness) MigrationsDone() bool { return f.migrations }
 // 用于不依赖数据库的 HTTP 行为测试。
 func newSlimServer(t *testing.T, cfg *config.Config) *server.Server {
 	t.Helper()
-	return server.New(cfg, discardLogger(), db.NewReadiness())
+	return server.New(cfg, discardLogger(), db.NewReadiness(), nil)
 }
 
 // TestBootstrapAPIUnavailableReturns503 覆盖启动早期（DB/迁移未就绪）未知 /api 路径
 // 返回 503 service_unavailable，而不是误导性的 404。
 func TestBootstrapAPIUnavailableReturns503(t *testing.T) {
-	srv := server.New(&config.Config{LogLevel: "debug"}, discardLogger(), fakeReadiness{})
+	srv := server.New(&config.Config{LogLevel: "debug"}, discardLogger(), fakeReadiness{}, nil)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/config", nil)
 	resp := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(resp, req)
@@ -58,7 +58,7 @@ func TestBootstrapAPIUnavailableReturns503(t *testing.T) {
 
 // TestUnknownAPIAfterReadyReturns404 覆盖就绪后未知 /api 路径仍返回 JSON 404。
 func TestUnknownAPIAfterReadyReturns404(t *testing.T) {
-	srv := server.New(&config.Config{LogLevel: "debug"}, discardLogger(), fakeReadiness{ready: true, migrations: true})
+	srv := server.New(&config.Config{LogLevel: "debug"}, discardLogger(), fakeReadiness{ready: true, migrations: true}, nil)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/not-exists", nil)
 	resp := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(resp, req)
@@ -121,7 +121,7 @@ func TestBusinessRoutesOnlyUseGetAndPost(t *testing.T) {
 func TestBusinessAPIWaitsForReadiness(t *testing.T) {
 	readiness := db.NewReadiness() // 未 SetPool / 未 MarkMigrationsDone
 	srv := server.New(&config.Config{LogLevel: "debug"},
-		slog.New(slog.NewTextHandler(io.Discard, nil)), readiness)
+		slog.New(slog.NewTextHandler(io.Discard, nil)), readiness, nil)
 	// 以与 transport/router 策略组一致的中间件链注册一条业务路径（同一引擎/同一全局中间件）。
 	handled := false
 	srv.Engine().Group("/api/v1", middleware.RequireReady(readiness)).
@@ -152,8 +152,8 @@ func TestBusinessAPIWaitsForReadiness(t *testing.T) {
 // 且原引擎上的路由不会被意外暴露（避免"边服务边注册路由"的竞态设计）。
 func TestSwapHandlerActivatesFullEngine(t *testing.T) {
 	cfg := &config.Config{LogLevel: "debug"}
-	bootstrap := server.New(cfg, discardLogger(), fakeReadiness{})
-	full := server.New(cfg, discardLogger(), fakeReadiness{ready: true, migrations: true})
+	bootstrap := server.New(cfg, discardLogger(), fakeReadiness{}, nil)
+	full := server.New(cfg, discardLogger(), fakeReadiness{ready: true, migrations: true}, nil)
 	full.Engine().GET("/api/v1/full-only", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 	})
@@ -179,8 +179,8 @@ func TestSwapHandlerActivatesFullEngine(t *testing.T) {
 // 快照 bug 会让 SwapHandler 后的业务接口全部 404（bootstrap 引擎的未知 /api 兜底）。
 func TestHTTPHandlerFollowsHandlerSwap(t *testing.T) {
 	cfg := &config.Config{LogLevel: "debug"}
-	bootstrap := server.New(cfg, discardLogger(), fakeReadiness{})
-	full := server.New(cfg, discardLogger(), fakeReadiness{ready: true, migrations: true})
+	bootstrap := server.New(cfg, discardLogger(), fakeReadiness{}, nil)
+	full := server.New(cfg, discardLogger(), fakeReadiness{ready: true, migrations: true}, nil)
 	full.Engine().GET("/api/v1/full-only", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 	})

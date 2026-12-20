@@ -12,7 +12,8 @@ type Policy int
 const (
 	// Public 完全公开：仅要求服务就绪，不解析会话。
 	Public Policy = iota
-	// Optional 公开读但解析可选会话（viewer_state / follow_state）。
+	// Optional 解析可选会话、但游客仍可访问；当前仅用于 GET /auth/csrf
+	// （登录/注册前签发双提交 CSRF）。所有业务读取均使用 Login，未登录不可见。
 	Optional
 	// Login 必须登录且为活跃人类账号。
 	Login

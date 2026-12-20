@@ -65,9 +65,13 @@ func TestAdminBootstrapIntegration(t *testing.T) {
 		statusCode, _, _, raw = admin.Call(http.MethodGet, "/api/v1/admin/users", false, nil)
 		testkit.ExpectStatus(t, statusCode, http.StatusOK, raw)
 
-		// 公开资料不暴露 is_super_admin。
+		// 公开资料不暴露 is_super_admin：未登录 401，登录后的其他用户可读且不含该字段。
 		guest := srv.Client(t)
-		statusCode, _, payload, raw = guest.Call(http.MethodGet, "/api/v1/users/admin", false, nil)
+		statusCode, _, _, raw = guest.Call(http.MethodGet, "/api/v1/users/admin", false, nil)
+		testkit.ExpectStatus(t, statusCode, http.StatusUnauthorized, raw)
+		viewer := srv.Client(t)
+		viewer.RegisterAndLogin("profile_viewer", "profile-viewer@example.com")
+		statusCode, _, payload, raw = viewer.Call(http.MethodGet, "/api/v1/users/admin", false, nil)
 		testkit.ExpectStatus(t, statusCode, http.StatusOK, raw)
 		if publicUser, ok := payload["user"].(map[string]any); ok {
 			if _, exists := publicUser["is_super_admin"]; exists {
@@ -95,13 +99,15 @@ func TestAdminBootstrapIntegration(t *testing.T) {
 		}
 		applicantID := testkit.MustString(t, user, "id")
 
-		// 待审核账号公开主页与公开子路由均不可见（404），不能泄露存在性。
+		// 游客一律 401；待审核账号对其他登录用户的主页与子路由均不可见（404），不能泄露存在性。
 		guest := srv.Client(t)
 		statusCode, _, _, raw = guest.Call(http.MethodGet, "/api/v1/users/review_user", false, nil)
+		testkit.ExpectStatus(t, statusCode, http.StatusUnauthorized, raw)
+		statusCode, _, _, raw = admin.Call(http.MethodGet, "/api/v1/users/review_user", false, nil)
 		testkit.ExpectStatus(t, statusCode, http.StatusNotFound, raw)
-		statusCode, _, _, raw = guest.Call(http.MethodGet, "/api/v1/users/review_user/posts", false, nil)
+		statusCode, _, _, raw = admin.Call(http.MethodGet, "/api/v1/users/review_user/posts", false, nil)
 		testkit.ExpectStatus(t, statusCode, http.StatusNotFound, raw)
-		statusCode, _, _, raw = guest.Call(http.MethodGet, "/api/v1/users/review_user/followers", false, nil)
+		statusCode, _, _, raw = admin.Call(http.MethodGet, "/api/v1/users/review_user/followers", false, nil)
 		testkit.ExpectStatus(t, statusCode, http.StatusNotFound, raw)
 
 		// 审核前不能登录。
@@ -134,6 +140,8 @@ func TestAdminBootstrapIntegration(t *testing.T) {
 		}
 		applicant.LoginAndSetCSRF("review_user", testkit.DefaultUserPassword)
 		statusCode, _, _, raw = guest.Call(http.MethodGet, "/api/v1/users/review_user", false, nil)
+		testkit.ExpectStatus(t, statusCode, http.StatusUnauthorized, raw)
+		statusCode, _, _, raw = applicant.Call(http.MethodGet, "/api/v1/users/review_user", false, nil)
 		testkit.ExpectStatus(t, statusCode, http.StatusOK, raw)
 
 		// 审计记录可按动作筛选。

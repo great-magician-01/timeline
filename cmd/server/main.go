@@ -110,7 +110,12 @@ func run() int {
 	// 组合根在一个独立的新 server 上完整装配（路由注册不触碰正在服务的引擎），
 	// 最后用 SwapHandler 原子切换到完整 handler。
 	readiness := db.NewReadiness()
-	bootstrapSrv := server.New(cfg, log, readiness)
+	// IP 访问日志：进程内唯一写入器，数据库批量写入 access_logs（有界队列，不阻塞请求）；
+	// bootstrap/full 两个 Server 共用同一实例，保留 30 天的清理由后台周期任务执行。
+	accessStore := app.NewAccessLogStore(readiness, ids, log)
+	defer func() { _ = accessStore.Close() }()
+	mainLog.Info("IP 访问日志已启用", "storage", "database", "retention_days", app.AccessLogRetentionDays)
+	bootstrapSrv := server.New(cfg, log, readiness, accessStore)
 	httpSrv := &http.Server{
 		Addr: listenAddr,
 		// 必须把 bootstrapSrv 本身（实现了 http.Handler，每个请求读取当前 handler）
@@ -140,8 +145,8 @@ func run() int {
 		}
 
 		// 独立 fullSrv：路由在监听之外构建，避免与在途请求并发修改 Gin 路由树。
-		fullSrv := server.New(cfg, log, readiness)
-		instance, err := app.New(cfg, log, readiness, ids, store, fullSrv.Engine())
+		fullSrv := server.New(cfg, log, readiness, accessStore)
+		instance, err := app.New(cfg, log, readiness, ids, store, accessStore, fullSrv.Engine())
 		if err != nil {
 			mainLog.Error("组合根装配失败，服务保持未就绪", "err", err)
 			readiness.SetMigrationError(err)
@@ -177,6 +182,8 @@ func run() int {
 	if instance := application.Load(); instance != nil {
 		instance.Close()
 	}
+	// 先冲刷访问日志缓冲（Close 会等待后台批量写入完成），再关闭连接池。
+	_ = accessStore.Close()
 	if pool := readiness.Pool(); pool != nil {
 		pool.Close()
 	}

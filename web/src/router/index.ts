@@ -1,7 +1,7 @@
 // 路由与守卫
-// 规则（docs/PAGES_AND_PERMISSIONS.md §3）：游客可访问时间线、搜索、标签与公开主页；
-// 发布/草稿/通知/关注申请/设置需登录；管理后台需 role=admin；
-// 已登录访问登录/注册会回到首页。
+// 规则（docs/PAGES_AND_PERMISSIONS.md §3）：未登录时什么都看不到——游客只能访问登录与注册页，
+// 其余页面（含时间线、搜索、标签、帖子、主页与公开附件）一律重定向到登录页；
+// 管理后台需 role=admin；已登录访问登录/注册会回到首页。
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import { authState, ensureAuthReady } from '../stores/auth'
@@ -324,6 +324,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '审计日志' },
       },
       {
+        path: 'access-logs',
+        name: 'admin-access-logs',
+        component: () => import('../views/admin/AdminAccessLogsView.vue'),
+        meta: { title: '访问日志' },
+      },
+      {
         path: 'settings',
         name: 'admin-settings',
         component: () => import('../views/admin/AdminSettingsView.vue'),
@@ -376,11 +382,13 @@ router.beforeEach(async (to) => {
   // 首次导航前先完成 GET /auth/me 引导，保证登录态判断准确
   await ensureAuthReady()
   const user = authState.user
-  if (to.meta.guestOnly && user) return { path: '/' }
-  if (to.meta.requiresAuth && !user) {
-    return { name: 'login', query: { redirect: to.fullPath } }
+  // 默认拒绝：未登录只放行 guestOnly 页面（登录/注册），其余全部回到登录页
+  if (!user) {
+    if (to.meta.guestOnly) return true
+    return { name: 'login', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } }
   }
-  if (to.meta.requiresAdmin && user?.role !== 'admin') return { path: '/' }
+  if (to.meta.guestOnly) return { path: '/' }
+  if (to.meta.requiresAdmin && user.role !== 'admin') return { path: '/' }
   return true
 })
 

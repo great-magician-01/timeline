@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/great-magician-01/timeline/internal/platform/accesslog"
 	"github.com/great-magician-01/timeline/internal/shared/model"
 	"github.com/great-magician-01/timeline/internal/transport/httpx"
 )
@@ -141,7 +142,7 @@ func TestAccessLogLevelsAndFields(t *testing.T) {
 			var buf bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&buf, nil))
 			engine := gin.New()
-			engine.Use(RequestID(), AccessLog(logger))
+			engine.Use(RequestID(), AccessLog(logger, nil))
 			engine.GET("/ok", func(c *gin.Context) { c.Status(http.StatusOK) })
 			engine.GET("/warn", func(c *gin.Context) { c.Status(http.StatusNotFound) })
 			engine.GET("/error", func(c *gin.Context) { c.Status(http.StatusInternalServerError) })
@@ -172,7 +173,7 @@ func TestAccessLogIncludesUserIDForAuthenticatedViewer(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))
 	engine := gin.New()
-	engine.Use(RequestID(), AccessLog(logger))
+	engine.Use(RequestID(), AccessLog(logger, nil))
 	engine.GET("/api/v1/me", func(c *gin.Context) {
 		httpx.SetViewer(c, model.Viewer{ID: 99, Authenticated: true})
 		c.Status(http.StatusOK)
@@ -189,12 +190,52 @@ func TestAccessLogIncludesUserIDForAuthenticatedViewer(t *testing.T) {
 
 func TestAccessLogNilLoggerUsesDefault(t *testing.T) {
 	engine := gin.New()
-	engine.Use(AccessLog(nil))
+	engine.Use(AccessLog(nil, nil))
 	engine.GET("/", func(c *gin.Context) { c.Status(http.StatusOK) })
 	recorder := httptest.NewRecorder()
 	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("nil logger status=%d", recorder.Code)
+	}
+}
+
+// captureAccessSink 记录中间件写入独立 IP 访问日志的条目。
+type captureAccessSink struct{ entries []accesslog.Entry }
+
+func (s *captureAccessSink) Write(entry accesslog.Entry) error {
+	s.entries = append(s.entries, entry)
+	return nil
+}
+
+func TestAccessLogWritesIPEntryToSink(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, nil))
+	sink := &captureAccessSink{}
+	engine := gin.New()
+	engine.Use(RequestID(), AccessLog(logger, sink))
+	engine.GET("/api/v1/me", func(c *gin.Context) {
+		httpx.SetViewer(c, model.Viewer{ID: 99, Authenticated: true})
+		c.Status(http.StatusOK)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+	req.RemoteAddr = "203.0.113.5:43210"
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, req)
+
+	if len(sink.entries) != 1 {
+		t.Fatalf("独立访问日志应写入 1 条，实际 %d", len(sink.entries))
+	}
+	entry := sink.entries[0]
+	if entry.IP != "203.0.113.5" || entry.Method != http.MethodGet || entry.Path != "/api/v1/me" ||
+		entry.Status != http.StatusOK || entry.UserID == nil || *entry.UserID != 99 {
+		t.Fatalf("访问日志条目字段不符: %#v", entry)
+	}
+	if entry.RequestID == "" || entry.RequestID != recorder.Header().Get(HeaderRequestID) {
+		t.Fatalf("访问日志 request_id=%q 响应头=%q", entry.RequestID, recorder.Header().Get(HeaderRequestID))
+	}
+	if entry.At.IsZero() || entry.LatencyMS < 0 {
+		t.Fatalf("访问日志时间或耗时无效: %#v", entry)
 	}
 }
 

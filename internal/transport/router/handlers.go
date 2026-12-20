@@ -238,6 +238,7 @@ type AdminHandlers interface {
 	RetryTask(c *gin.Context)
 	CancelTask(c *gin.Context)
 	ListAuditLogs(c *gin.Context)
+	ListAccessLogs(c *gin.Context)
 	GetSettings(c *gin.Context)
 	UpdateSettings(c *gin.Context)
 	GetWebSearchSettings(c *gin.Context)

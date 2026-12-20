@@ -679,6 +679,8 @@ func sqlAllowed(rel string) bool {
 		"internal/platform/audit",
 		"internal/platform/settings",
 		"internal/platform/migrate",
+		// 独立 IP 访问日志写入器与保留期逻辑清理独占 timeline.access_logs 表（与 audit/settings 同模式）。
+		"internal/platform/accesslog",
 		"internal/testkit",
 	} {
 		if under(rel, dir) {

@@ -91,6 +91,31 @@ export function deleteAdminAttachment(id: string): Promise<void> {
   return apiRequest(`/admin/attachments/${id}/delete`, { method: 'POST' })
 }
 
+export interface AccessLogUser {
+  id: string
+  username: string
+  nickname: string
+}
+
+/** IP 访问日志条目：管理端只读，保留 30 天，过期记录由后台定时任务逻辑清理 */
+export interface AccessLogEntry {
+  id: string
+  ip: string
+  method: string
+  path: string
+  status: number
+  latency_ms: number
+  user?: AccessLogUser
+  request_id: string
+  created_at: string
+}
+
+export function listAccessLogs(
+  params: PageParams & { ip?: string; method?: string; status_class?: string; path?: string; user?: string } = {},
+): Promise<CursorPage<AccessLogEntry>> {
+  return apiRequest('/admin/access-logs', { query: { ...params } })
+}
+
 export function listAuditLogs(
   params: PageParams & { action_type?: string; admin?: string } = {},
 ): Promise<CursorPage<AuditLog>> {

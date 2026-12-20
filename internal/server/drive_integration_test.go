@@ -124,9 +124,12 @@ func TestDriveIntegration(t *testing.T) {
 		t.Fatal("测试帖子 ID 重复")
 	}
 
-	// 未设公开前，游客不能通过网盘读取（仍可通过公开文章读取）。
-	if code, _, _ := guest.RawGET(contentURL); code != http.StatusOK {
-		t.Fatalf("公开文章引用时游客读取附件状态 = %d，期望 200", code)
+	// 未设公开前，游客一律 401；登录用户可经公开文章读取附件（无需先设网盘公开）。
+	if code, _, _ := guest.RawGET(contentURL); code != http.StatusUnauthorized {
+		t.Fatalf("游客读取附件状态 = %d，期望 401", code)
+	}
+	if code, _, _ := bob.RawGET(contentURL); code != http.StatusOK {
+		t.Fatalf("公开文章引用时登录用户读取附件状态 = %d，期望 200", code)
 	}
 
 	// ── 设为公开：公开网盘列表出现，目录摘要只包含有公开文件的目录 ──
@@ -146,8 +149,11 @@ func TestDriveIntegration(t *testing.T) {
 	if firstFolder == nil || testkit.MustString(t, firstFolder, "name") != "文章附件" {
 		t.Fatalf("公开目录摘要应优先返回文章附件目录: %v", publicFolders)
 	}
-	if code, _, _ := guest.RawGET(contentURL); code != http.StatusOK {
-		t.Fatalf("公开网盘文件游客读取状态 = %d，期望 200", code)
+	if code, _, _ := bob.RawGET(contentURL); code != http.StatusOK {
+		t.Fatalf("公开网盘文件登录用户读取状态 = %d，期望 200", code)
+	}
+	if code, _, _ := guest.RawGET(contentURL); code != http.StatusUnauthorized {
+		t.Fatalf("公开网盘文件游客读取状态 = %d，期望 401", code)
 	}
 
 	// ── 公开文件不能新加入非公开文章 ──
@@ -182,8 +188,11 @@ func TestDriveIntegration(t *testing.T) {
 	if testkit.ListContains(publicAfterDowngrade, "id", attachmentID) {
 		t.Fatal("降级后不应继续出现在公开网盘")
 	}
-	if code, _, _ := guest.RawGET(contentURL); code != http.StatusNotFound {
-		t.Fatalf("文章降级且撤销公开后游客读取状态 = %d，期望 404", code)
+	if code, _, _ := guest.RawGET(contentURL); code != http.StatusUnauthorized {
+		t.Fatalf("文章降级且撤销公开后游客读取状态 = %d，期望 401", code)
+	}
+	if code, _, _ := bob.RawGET(contentURL); code != http.StatusNotFound {
+		t.Fatalf("文章降级且撤销公开后其他登录用户读取状态 = %d，期望 404", code)
 	}
 	if code, _, _ := alice.RawGET(contentURL); code != http.StatusOK {
 		t.Fatalf("上传者仍应能读取附件，状态 = %d", code)
