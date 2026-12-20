@@ -369,6 +369,13 @@ function onAttachmentRemoved(id: string): void {
   markDirty()
 }
 
+const uploader = ref<InstanceType<typeof MediaUploader> | null>(null)
+
+/** 编辑器内粘贴的图片交给附件上传队列，上传成功后经 added 事件进入待提交附件 */
+function onPastedImages(files: File[]): void {
+  void uploader.value?.addFiles(files)
+}
+
 const showDrivePicker = ref(false)
 
 function onDrivePicked(files: DriveFile[]): void {
@@ -422,7 +429,12 @@ const saveLabel = computed(() => {
       <div class="text-[13.5px] text-ink-2" v-html="props.quotedPost.content_html"></div>
     </div>
 
-    <RichTextEditor v-model="content" :disabled="busy" placeholder="写点什么，支持 #话题# 与 @提及" />
+    <RichTextEditor
+      v-model="content"
+      :disabled="busy"
+      placeholder="写点什么，支持 #话题# 与 @提及；可直接粘贴图片上传"
+      @paste-files="onPastedImages"
+    />
 
     <div class="flex flex-wrap items-center gap-[10px]">
       <label class="text-[13px] font-semibold text-ink-2" for="visibility">可见性</label>
@@ -435,6 +447,7 @@ const saveLabel = computed(() => {
     </div>
 
     <MediaUploader
+      ref="uploader"
       :attachments="attachments"
       :disabled="busy"
       allow-drive-pick
