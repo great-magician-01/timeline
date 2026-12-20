@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// 附件上传：多选与拖放、进度、失败提示与移除（docs/REQUIREMENTS.md 7.4）
+// 附件上传：多选与拖放、粘贴图片、进度、失败提示与移除（docs/REQUIREMENTS.md 7）
 // 上传成功后再把附件 ID 交给上层，避免把尚未落库的本地文件混进正文提交。
 // 文章上传自动进入网盘“文章附件”目录；“移除”只从当前文章待提交列表移除，
 // 文件仍保留在网盘，绝不在这里删除附件记录。
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { uploadAttachment } from '../api/media'
 import { errorMessage } from '../api/client'
@@ -55,9 +55,19 @@ function pick(): void {
   input.value?.click()
 }
 
+/** 供上层把粘贴的剪贴板图片等文件交给同一上传队列（进度、失败提示与移除行为一致） */
+function addFiles(files: File[]): void {
+  if (props.disabled) return
+  const list = Array.from(files)
+  if (list.length > 0) void upload(list)
+}
+
+defineExpose({ addFiles })
+
 async function upload(files: FileList | File[]): Promise<void> {
   for (const file of Array.from(files)) {
-    const task: UploadTask = { key: ++counter, name: file.name, percent: 0, error: '' }
+    // 用 reactive 包装，保证进度与失败文案的后续赋值能触发视图更新
+    const task: UploadTask = reactive({ key: ++counter, name: file.name, percent: 0, error: '' })
     tasks.value.push(task)
     try {
       const result = await uploadAttachment(file, 'post', (percent) => {

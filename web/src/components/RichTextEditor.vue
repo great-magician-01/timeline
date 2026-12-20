@@ -5,6 +5,7 @@ import { onMounted, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import EmojiPicker from './EmojiPicker.vue'
 import type { IconName } from './icons'
+import { extractPastedImages } from '../utils/clipboard'
 
 const props = withDefaults(
   defineProps<{
@@ -16,7 +17,11 @@ const props = withDefaults(
   { placeholder: '写点什么…', disabled: false, minHeight: 220 },
 )
 
-const emit = defineEmits<{ (event: 'update:modelValue', value: string): void }>()
+const emit = defineEmits<{
+  (event: 'update:modelValue', value: string): void
+  /** 从剪贴板粘贴的图片文件，由上层交给附件上传队列 */
+  (event: 'paste-files', files: File[]): void
+}>()
 
 const editor = ref<HTMLDivElement | null>(null)
 const focused = ref(false)
@@ -97,7 +102,15 @@ function clearFormat(): void {
 }
 
 function onPaste(event: ClipboardEvent): void {
-  // 只保留纯文本，避免粘贴外部样式与脚本（后端仍会再次清洗）
+  if (props.disabled) return
+  // 剪贴板只有图片（截图或复制的图片）时交给上层作为附件上传，不改动正文
+  const images = extractPastedImages(event.clipboardData)
+  if (images.length > 0) {
+    event.preventDefault()
+    emit('paste-files', images)
+    return
+  }
+  // 其余情况只保留纯文本，避免粘贴外部样式与脚本（后端仍会再次清洗）
   event.preventDefault()
   const text = event.clipboardData?.getData('text/plain') ?? ''
   document.execCommand('insertText', false, text)

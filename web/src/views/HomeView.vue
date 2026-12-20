@@ -24,6 +24,7 @@ import { registrationOpen } from '../stores/site'
 import { ui } from '../styles/ui'
 import { insertAtSelection } from '../utils/emoji'
 import { textToParagraphHTML } from '../utils/text'
+import { extractPastedImages } from '../utils/clipboard'
 
 const route = useRoute()
 const router = useRouter()
@@ -111,6 +112,7 @@ const attachments = ref<Attachment[]>([])
 const postingMode = ref<'' | 'draft' | 'publish'>('')
 const postError = ref('')
 const quickBox = ref<HTMLTextAreaElement | null>(null)
+const quickUploader = ref<InstanceType<typeof MediaUploader> | null>(null)
 
 const VIS_OPTIONS: { value: Visibility; label: string; icon: 'globe' | 'users' | 'lock' }[] = [
   { value: 'public', label: '公开', icon: 'globe' },
@@ -130,6 +132,15 @@ function openComposer(): void {
 
 function onQuickEmoji(emoji: string): void {
   if (quickBox.value) insertAtSelection(quickBox.value, emoji)
+}
+
+/** 快速发布：剪贴板只有图片时阻止文本粘贴并交给附件上传队列；普通文本粘贴保持原样 */
+function onQuickPaste(event: ClipboardEvent): void {
+  if (posting.value) return
+  const images = extractPastedImages(event.clipboardData)
+  if (images.length === 0) return
+  event.preventDefault()
+  void quickUploader.value?.addFiles(images)
 }
 
 async function submitQuickPost(action: 'draft' | 'publish'): Promise<void> {
@@ -291,11 +302,13 @@ watch(() => authState.user?.id, () => void loadPendingRequests(), { immediate: t
                 placeholder="分享点什么…"
                 aria-label="快速发布内容"
                 :disabled="posting"
+                @paste="onQuickPaste"
               ></textarea>
             </div>
 
             <!-- 工具行：附件、表情在左；可见性、存草稿、发布与更多菜单在右 -->
             <MediaUploader
+              ref="quickUploader"
               :attachments="attachments"
               :disabled="posting"
               allow-drive-pick
