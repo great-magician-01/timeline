@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { me } from '../../api/auth'
 import { errorMessage, fieldErrors } from '../../api/client'
 import { updateAvatar, updateBanner } from '../../api/media'
 import { deleteBanner, updateProfile } from '../../api/users'
 import AlertNote from '../../components/AlertNote.vue'
+import AvatarEditDialog from '../../components/AvatarEditDialog.vue'
 import FormActions from '../../components/FormActions.vue'
 import FormField from '../../components/FormField.vue'
 import UserAvatar from '../../components/UserAvatar.vue'
@@ -12,6 +13,7 @@ import { useDirtyTracker, useUnsavedGuard } from '../../composables/useDirtyForm
 import { useToast } from '../../composables/useToast'
 import { authState, setCurrentUser } from '../../stores/auth'
 import { ui } from '../../styles/ui'
+import { loadAvatarSource, type AvatarSource } from '../../utils/avatarImage'
 
 const user = computed(() => authState.user)
 
@@ -36,15 +38,31 @@ function resetForm(): void {
 const errors = ref<Record<string, string>>({})
 const suspended = computed(() => authState.user?.status === 'suspended')
 
-// ---------- 头像上传：purpose=avatar，成功后重新拉取当前用户 ----------
+// ---------- 头像：选图后先在弹窗编辑，确认导出 1:1 图片再按 purpose=avatar 上传 ----------
 const avatarInput = ref<HTMLInputElement | null>(null)
+const avatarButton = ref<HTMLButtonElement | null>(null)
 const avatarUploading = ref(false)
+const avatarPreparing = ref(false)
 const avatarError = ref('')
 const avatarNotice = ref('')
+const avatarEditorSource = ref<AvatarSource | null>(null)
+const avatarEditorGif = ref(false)
+const avatarEditorError = ref('')
+const avatarBusy = computed(() => avatarPreparing.value || avatarUploading.value)
+const avatarLocked = computed(
+  () => avatarBusy.value || suspended.value || avatarEditorSource.value !== null,
+)
 
 function pickAvatar(): void {
-  if (avatarUploading.value || suspended.value) return
+  if (avatarLocked.value) return
   avatarInput.value?.click()
+}
+
+function closeAvatarEditor(): void {
+  if (avatarUploading.value) return
+  avatarEditorSource.value = null
+  avatarEditorError.value = ''
+  void nextTick(() => avatarButton.value?.focus())
 }
 
 async function onAvatarSelected(event: Event): Promise<void> {
@@ -58,17 +76,44 @@ async function onAvatarSelected(event: Event): Promise<void> {
     avatarError.value = '请选择图片文件作为头像。'
     return
   }
-  avatarUploading.value = true
+  avatarPreparing.value = true
   try {
-    await updateAvatar(file)
-    // 后端在头像附件落库后写回 avatar_url；重新读取当前用户以同步全站头像
-    const data = await me()
-    setCurrentUser(data.user)
+    const source = await loadAvatarSource(file)
+    avatarEditorSource.value = source
+    avatarEditorGif.value = file.type === 'image/gif' || /\.gif$/i.test(file.name)
+    avatarEditorError.value = ''
+  } catch {
+    avatarError.value = '无法读取这张图片，请换一张 JPG、PNG、WebP 或 GIF 图片。'
+  } finally {
+    avatarPreparing.value = false
+  }
+}
+
+async function onAvatarSave(file: File): Promise<void> {
+  if (avatarUploading.value) return
+  avatarUploading.value = true
+  avatarEditorError.value = ''
+  let uploaded = false
+  try {
+    const attachment = await updateAvatar(file)
+    uploaded = true
+    // 上传成功即视为完成：先用附件地址更新本地头像并关闭弹窗，再重新拉取当前用户同步完整资料。
+    // 后续刷新失败不回滚已成功的头像，也不把弹窗留在可重复上传的状态。
+    const current = authState.user
+    if (current) setCurrentUser({ ...current, avatar_url: attachment.content_url })
+    avatarEditorSource.value = null
     avatarNotice.value = '头像已更新。'
+    try {
+      const data = await me()
+      setCurrentUser(data.user)
+    } catch {
+      // 刷新用户信息失败时保留本地头像地址；若会话已失效，后续请求会按既有 401 流程清空用户。
+    }
   } catch (error) {
-    avatarError.value = errorMessage(error)
+    avatarEditorError.value = errorMessage(error)
   } finally {
     avatarUploading.value = false
+    if (uploaded) void nextTick(() => avatarButton.value?.focus())
   }
 }
 
@@ -218,19 +263,20 @@ async function onSubmit(): Promise<void> {
           type="file"
           accept="image/*"
           aria-label="选择头像图片"
-          :disabled="avatarUploading || suspended"
+          :disabled="avatarLocked"
           @change="onAvatarSelected"
         />
         <button
-          :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
+          ref="avatarButton"
+          :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'justify-self-start']"
           type="button"
-          :disabled="avatarUploading || suspended"
+          :disabled="avatarLocked"
           @click="pickAvatar"
         >
-          <span v-if="avatarUploading" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
-          {{ avatarUploading ? '上传中…' : '更换头像' }}
+          <span v-if="avatarBusy" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
+          {{ avatarUploading ? '上传中…' : avatarPreparing ? '读取中…' : '更换头像' }}
         </button>
-        <p :class="[ui.muted, 'm-0']">支持常见图片格式；未设置头像时使用昵称首字母生成的默认头像。</p>
+        <p :class="[ui.muted, 'm-0']">支持常见图片格式；上传前可选择要显示的部分，或缩小整张图片完整显示在圆形头像内。未设置头像时使用昵称首字母生成的默认头像。</p>
         <AlertNote v-if="avatarNotice" kind="success">{{ avatarNotice }}</AlertNote>
         <AlertNote v-if="avatarError" kind="error">{{ avatarError }}</AlertNote>
         <p v-if="suspended" :class="[ui.muted, 'm-0']">账号已被停用，暂时无法更换头像。</p>
@@ -297,4 +343,16 @@ async function onSubmit(): Promise<void> {
       />
     </form>
   </section>
+
+  <AvatarEditDialog
+    v-if="avatarEditorSource && user"
+    :source="avatarEditorSource"
+    :username="user.username"
+    :is-ai="user.is_ai"
+    :is-gif="avatarEditorGif"
+    :uploading="avatarUploading"
+    :error="avatarEditorError"
+    @close="closeAvatarEditor"
+    @save="onAvatarSave"
+  />
 </template>

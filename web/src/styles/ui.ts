@@ -139,6 +139,9 @@ export const ui = {
     'fixed inset-0 z-50 flex items-end justify-center bg-scrim backdrop-blur-[2px] shell-up:items-center shell-up:p-4',
   dialog:
     'relative max-h-[88%] w-full overflow-auto rounded-t-[20px] border border-solid border-border bg-surface shadow-modal shell-up:max-h-full shell-up:max-w-[460px] shell-up:rounded-2xl',
+  // 宽版对话框：头像编辑等需要并排预览的弹层（docs/DESIGN_SYSTEM.md §9.12）
+  dialogWide:
+    'relative max-h-[88%] w-full overflow-auto rounded-t-[20px] border border-solid border-border bg-surface shadow-modal shell-up:max-h-full shell-up:max-w-[620px] shell-up:rounded-2xl',
   dialogHead: 'flex items-start gap-3 px-5 pt-5',
   dialogIcon: 'grid size-[38px] flex-none place-items-center rounded-md bg-soft text-ink-2',
   dialogIconDanger: 'bg-red-soft! text-red!',

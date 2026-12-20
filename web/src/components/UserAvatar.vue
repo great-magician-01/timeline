@@ -25,7 +25,7 @@ const tintClass = computed(() =>
   props.user.is_ai ? 'bg-violet-soft! text-violet!' : avatarTint(props.user.username),
 )
 
-// 本阶段没有头像上传：优先展示接口返回的 avatar_url，加载失败或为空时退回昵称首字母默认头像
+// 优先展示接口返回的 avatar_url（上传前已按 1:1 裁剪或完整缩进圆形）；加载失败或为空时退回昵称首字母默认头像
 const imageFailed = ref(false)
 watch(
   () => props.user.avatar_url,
