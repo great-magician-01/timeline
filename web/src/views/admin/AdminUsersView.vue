@@ -240,6 +240,6 @@ async function onReject(item: CurrentUser): Promise<void> {
       </RouterLink>
     </template>
 
-    <template #empty>没有找到匹配的用户；尝试调整关键词或筛选条件。</template>
+    <template #empty>没有找到匹配的用户</template>
   </DataTable>
 </template>

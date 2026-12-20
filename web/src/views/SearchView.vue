@@ -135,7 +135,6 @@ if (searched.value) void reloadTab('posts')
     <div :class="[ui.stack]">
       <section :class="[ui.card, ui.cardPad]">
         <h1 :class="[ui.pageHead, ui.pageTitle]">搜索</h1>
-        <p :class="[ui.pageDesc]">按关键词查找帖子正文、话题标签，或按用户名、昵称查找用户；输入即搜。</p>
 
         <form class="mt-[14px] flex gap-2" @submit.prevent="submit">
           <div class="relative min-w-0 flex-1">
@@ -169,12 +168,7 @@ if (searched.value) void reloadTab('posts')
         </div>
       </section>
 
-      <EmptyState
-        v-if="!searched"
-        icon="search"
-        title="输入关键词开始搜索"
-        description="支持帖子正文与话题标签，用户结果按昵称或用户名匹配。"
-      />
+      <EmptyState v-if="!searched" icon="search" title="输入关键词开始搜索" />
 
       <template v-else-if="tab === 'posts'">
         <PostFeed
@@ -186,7 +180,6 @@ if (searched.value) void reloadTab('posts')
           :count="posts.items.value.length"
           empty-icon="search"
           empty-title="没有找到相关帖子"
-          empty-description="换一个关键词试试，或检查筛选条件。"
           @load-more="posts.loadMore()"
           @retry="reloadTab('posts')"
         >
@@ -213,7 +206,6 @@ if (searched.value) void reloadTab('posts')
           v-else-if="users.loaded.value && users.items.value.length === 0"
           icon="search"
           title="没有找到相关用户"
-          description="换一个关键词试试，或检查筛选条件。"
         />
 
         <template v-else>

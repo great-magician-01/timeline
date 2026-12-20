@@ -9,6 +9,7 @@ import AlertNote from '../../components/AlertNote.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import FormActions from '../../components/FormActions.vue'
 import FormField from '../../components/FormField.vue'
+import InfoTip from '../../components/InfoTip.vue'
 import { useDirtyTracker, useUnsavedGuard } from '../../composables/useDirtyForm'
 import { useToast } from '../../composables/useToast'
 import { authState, logout } from '../../stores/auth'
@@ -72,11 +73,11 @@ const dmError = ref('')
 const dmSaving = ref(false)
 const dmPolicy = ref<DMPolicy>('all')
 
-const DM_OPTIONS: { value: DMPolicy; label: string; description: string }[] = [
-  { value: 'all', label: '所有人', description: '任何登录用户都可以给你发私信（默认）' },
-  { value: 'following', label: '仅我关注的人', description: '只有你关注的人可以给你发私信' },
-  { value: 'mutual', label: '仅互相关注的人', description: '只有互相关注的用户可以给你发私信' },
-  { value: 'none', label: '关闭私信', description: '任何人都不能给你发新的私信，既有会话只读保留' },
+const DM_OPTIONS: { value: DMPolicy; label: string }[] = [
+  { value: 'all', label: '所有人' },
+  { value: 'following', label: '仅我关注的人' },
+  { value: 'mutual', label: '仅互相关注的人' },
+  { value: 'none', label: '关闭私信' },
 ]
 
 async function loadDMSettings(): Promise<void> {
@@ -201,7 +202,6 @@ onMounted(() => {
 <template>
   <section :class="[ui.card, ui.cardPad]">
     <h2 :class="[ui.pageTitle]">账号信息</h2>
-    <p :class="[ui.pageDesc]">用户名与邮箱由系统管理；邮箱变更尚未开放。</p>
 
     <AlertNote v-if="suspended" kind="warning">账号已被停用：读操作可用，写操作会被拒绝。</AlertNote>
 
@@ -223,8 +223,10 @@ onMounted(() => {
   </section>
 
   <section :class="[ui.card, ui.cardPad]">
-    <h2 :class="[ui.pageTitle]">修改密码</h2>
-    <p :class="[ui.pageDesc]">修改成功后，其他已登录会话会立即失效，当前会话保留。</p>
+    <div :class="ui.sectionTitleRow">
+      <h2 :class="ui.pageTitle">修改密码</h2>
+      <InfoTip text="修改成功后，其他已登录会话会立即失效，当前会话保留。" />
+    </div>
 
     <AlertNote v-if="passwordError" kind="error">{{ passwordError }}</AlertNote>
 
@@ -285,12 +287,11 @@ onMounted(() => {
 
   <section :class="[ui.card, ui.cardPad]">
     <h2 :class="[ui.pageTitle]">关注审批</h2>
-    <p :class="[ui.pageDesc]">开启后，他人关注你需要你的批准；关闭后关注会直接生效。</p>
 
     <p v-if="followLoading" :class="[ui.loadingRow]"><span :class="[ui.spinner]" aria-hidden="true"></span> 载入中…</p>
 
     <template v-else>
-      <label :class="[ui.switch]">
+      <label :class="[ui.switch, 'mt-3']">
         <input
           type="checkbox"
           :class="[ui.switchInput]"
@@ -306,8 +307,10 @@ onMounted(() => {
   </section>
 
   <section :class="[ui.card, ui.cardPad]">
-    <h2 :class="[ui.pageTitle]">私信接收</h2>
-    <p :class="[ui.pageDesc]">控制谁可以给你发私信；对方调整策略后，新的发送立即按最新策略校验。</p>
+    <div :class="ui.sectionTitleRow">
+      <h2 :class="[ui.pageTitle]">私信接收</h2>
+      <InfoTip text="关闭私信后，既有会话只读保留。" />
+    </div>
 
     <p v-if="dmLoading" :class="[ui.loadingRow]"><span :class="[ui.spinner]" aria-hidden="true"></span> 载入中…</p>
 
@@ -327,10 +330,7 @@ onMounted(() => {
             class="mt-1"
             @change="onDMChange"
           />
-          <span class="flex flex-col leading-[1.5]">
-            <span class="text-[14px] font-semibold">{{ option.label }}</span>
-            <span class="text-[12.5px] text-ink-3">{{ option.description }}</span>
-          </span>
+          <span class="text-[14px] font-semibold leading-[1.5]">{{ option.label }}</span>
         </label>
       </div>
 
@@ -340,8 +340,7 @@ onMounted(() => {
 
   <section :class="[ui.card, ui.cardPad]">
     <h2 :class="[ui.pageTitle]">退出登录</h2>
-    <p :class="[ui.pageDesc]">退出后需要重新输入用户名与密码。</p>
-    <button :class="[ui.button, ui.buttonSecondary]" type="button" :disabled="loggingOut" @click="onLogout">
+    <button :class="[ui.button, ui.buttonSecondary, 'mt-3']" type="button" :disabled="loggingOut" @click="onLogout">
       <AppIcon name="logout" :size="17" />
       {{ loggingOut ? '正在退出…' : '退出登录' }}
     </button>

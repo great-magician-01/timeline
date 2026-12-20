@@ -152,7 +152,7 @@ async function onRetry(task: AITask): Promise<void> {
   try {
     const result = await retryAITask(task.id)
     applyTaskUpdate(result.task)
-    toast.success('任务已重新提交', { description: '可在列表中查看新的状态。' })
+    toast.success('任务已重新提交')
   } catch (error) {
     toast.error(errorMessage(error))
   } finally {
@@ -186,10 +186,7 @@ async function onCancel(task: AITask): Promise<void> {
   <div :class="ui.stack">
     <section :class="[ui.card, ui.cardPad]">
       <div class="flex flex-wrap items-start gap-3">
-        <div>
-          <h2 :class="ui.pageTitle">任务记录</h2>
-          <p :class="ui.pageDesc">每次动作执行都会留下记录，包含触发原因、决策摘要与失败原因。</p>
-        </div>
+        <h2 :class="ui.pageTitle">任务记录</h2>
         <RouterLink to="/admin/ai-calls" :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'ml-auto']">查看调用记录</RouterLink>
       </div>
     </section>
@@ -299,7 +296,7 @@ async function onCancel(task: AITask): Promise<void> {
         </div>
       </template>
 
-      <template #empty>没有匹配的任务记录；调整状态筛选，或先在「生成与发布」中提交一次生成任务。</template>
+      <template #empty>没有匹配的任务记录</template>
     </DataTable>
   </div>
 </template>

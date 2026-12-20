@@ -20,6 +20,7 @@ import type { DriveFile, DriveFolder, DriveVisibility } from '../api/types'
 import AlertNote from '../components/AlertNote.vue'
 import AppIcon from '../components/AppIcon.vue'
 import EmptyState from '../components/EmptyState.vue'
+import InfoTip from '../components/InfoTip.vue'
 import { useConfirm } from '../composables/useConfirm'
 import { useToast } from '../composables/useToast'
 import { ui } from '../styles/ui'
@@ -325,10 +326,7 @@ onMounted(() => {
     <div :class="[ui.stack]">
       <section :class="[ui.card, ui.cardPad]">
         <div class="flex flex-wrap items-center gap-3">
-          <div class="min-w-0">
-            <h1 :class="[ui.pageHead, ui.pageTitle]">我的网盘</h1>
-            <p :class="[ui.pageDesc]">文章里上传的附件会自动保存到“文章附件”；文件默认私密，可随时设为公开。</p>
-          </div>
+          <h1 :class="[ui.pageHead, ui.pageTitle]">我的网盘</h1>
           <div class="ml-auto flex flex-wrap gap-2">
             <input ref="fileInput" type="file" multiple hidden @change="onFilesSelected" />
             <button :class="[ui.button, ui.buttonPrimary, ui.buttonSmall]" type="button" :disabled="uploading" @click="pickUpload">
@@ -348,8 +346,9 @@ onMounted(() => {
 
         <div class="mt-3 flex flex-wrap items-center gap-2 text-[12.5px] text-ink-3">
           <span>上传目标：<strong class="text-ink">{{ uploadTargetName }}</strong></span>
-          <span v-if="quotaBytes > 0">
+          <span v-if="quotaBytes > 0" class="inline-flex items-center gap-1">
             已用 {{ formatBytes(usedBytes) }} / {{ formatBytes(quotaBytes) }}（{{ quotaPercent }}%）
+            <InfoTip text="删除文件不会释放配额。" />
           </span>
           <span v-if="uploading" class="inline-flex items-center gap-1.5 text-ink-2">
             <span :class="ui.spinner" aria-hidden="true"></span>
@@ -359,7 +358,6 @@ onMounted(() => {
         <div v-if="quotaBytes > 0" class="mt-2 h-[6px] w-full overflow-hidden rounded-[999px] bg-soft">
           <div class="h-full rounded-[999px] bg-primary transition-[width] duration-300 ease-[ease]" :style="{ width: `${quotaPercent}%` }"></div>
         </div>
-        <p v-if="quotaBytes > 0" class="m-0 mt-1.5 text-[12px] text-ink-3">删除文件不会释放配额：数据库记录与物理文件按项目约定永久保留。</p>
 
         <form v-if="folderFormVisible" class="mt-3 flex flex-wrap items-center gap-2" @submit.prevent="submitCreateFolder">
           <input

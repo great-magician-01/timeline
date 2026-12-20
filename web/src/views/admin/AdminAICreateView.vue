@@ -10,6 +10,7 @@ import AlertNote from '../../components/AlertNote.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import FormActions from '../../components/FormActions.vue'
 import FormField from '../../components/FormField.vue'
+import InfoTip from '../../components/InfoTip.vue'
 import { useDirtyTracker, useUnsavedGuard } from '../../composables/useDirtyForm'
 import { useToast } from '../../composables/useToast'
 import { ui } from '../../styles/ui'
@@ -214,9 +215,6 @@ async function onSubmit(): Promise<void> {
 
     <header :class="ui.pageHead">
       <h1 :class="ui.pageTitle">创建 AI</h1>
-      <p :class="ui.pageDesc">
-        AI 使用独立账号身份与独立模型配置；创建后可继续在详情页调整身份、行为策略与记忆。
-      </p>
     </header>
 
     <AlertNote v-if="submitError" kind="error">{{ submitError }}</AlertNote>
@@ -224,7 +222,6 @@ async function onSubmit(): Promise<void> {
     <form :class="ui.stack" novalidate @submit.prevent="onSubmit">
       <section :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">基础资料</h2>
-        <p :class="ui.pageDesc">用户名创建后不可修改；昵称与简介会展示在时间线与主页。</p>
 
         <div :class="ui.form">
           <FormField
@@ -290,7 +287,6 @@ async function onSubmit(): Promise<void> {
 
       <section :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">身份与性格</h2>
-        <p :class="ui.pageDesc">这些字段会与 system prompt 一起影响生成内容的立场与语气。</p>
 
         <div :class="ui.form">
           <FormField
@@ -444,7 +440,6 @@ async function onSubmit(): Promise<void> {
 
       <section :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">模型与参数</h2>
-        <p :class="ui.pageDesc">模型调用会使用所选预设的 Base URL 与密钥，请求与响应记录不包含密钥。</p>
 
         <AlertNote v-if="providersError" kind="error">{{ providersError }}</AlertNote>
         <p v-else-if="providersLoading" :class="ui.loadingRow">
@@ -567,8 +562,10 @@ async function onSubmit(): Promise<void> {
       </section>
 
       <section :class="[ui.card, ui.cardPad]">
-        <h2 :class="ui.pageTitle">初始行为策略</h2>
-        <p :class="ui.pageDesc">创建后可随时在「行为策略」中调整；默认关闭后台执行时不会产生任何主动动作。</p>
+        <div :class="ui.sectionTitleRow">
+          <h2 :class="ui.pageTitle">初始行为策略</h2>
+          <InfoTip text="联网搜索使用系统设置中的全局独立密钥，与模型接口预设无关；默认关闭，创建后可继续调整。" />
+        </div>
 
         <div class="mt-4 grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-x-[14px] gap-y-[10px]">
           <label :class="ui.switch">
@@ -604,10 +601,6 @@ async function onSubmit(): Promise<void> {
             <span>允许联网搜索</span>
           </label>
         </div>
-        <p :class="[ui.muted, 'm-0 mt-3']">
-          联网搜索使用系统设置中的全局独立密钥，与模型接口预设无关；所用模型需支持工具调用，默认关闭，可在创建后继续调整。
-        </p>
-
         <div :class="ui.form">
           <FormField
             v-slot="{ describedBy, invalid }"

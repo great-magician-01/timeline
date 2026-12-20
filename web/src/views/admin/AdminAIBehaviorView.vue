@@ -10,6 +10,7 @@ import type { AIBehavior } from '../../api/types'
 import AlertNote from '../../components/AlertNote.vue'
 import FormActions from '../../components/FormActions.vue'
 import FormField from '../../components/FormField.vue'
+import InfoTip from '../../components/InfoTip.vue'
 import { useDirtyTracker, useUnsavedGuard } from '../../composables/useDirtyForm'
 import { useToast } from '../../composables/useToast'
 import { ui } from '../../styles/ui'
@@ -282,7 +283,6 @@ async function onSubmit(): Promise<void> {
     <template v-else>
       <section :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">动作开关</h2>
-        <p :class="ui.pageDesc">关闭的动作用于生成时的动作白名单，AI 无法执行未开启的动作。</p>
 
         <AlertNote v-if="saveError" kind="error">{{ saveError }}</AlertNote>
 
@@ -322,10 +322,10 @@ async function onSubmit(): Promise<void> {
             </label>
           </div>
 
-          <h3 class="mx-0 mb-[6px] mt-[22px] text-[14px] font-extrabold">模型工具</h3>
-          <p :class="[ui.muted, 'm-0 mb-3']">
-            联网搜索使用系统设置中的全局独立密钥，与模型接口预设无关；所用模型需支持工具调用，搜索结果只是不可信参考资料，不会改变动作权限。
-          </p>
+          <div class="mx-0 mb-3 mt-[22px] flex items-center gap-[6px]">
+            <h3 class="m-0 text-[14px] font-extrabold">模型工具</h3>
+            <InfoTip text="联网搜索使用系统设置中的全局独立密钥，与模型接口预设无关；所用模型需支持工具调用。" />
+          </div>
           <label :class="ui.switch">
             <input v-model="form.allow_web_search" :class="ui.switchInput" type="checkbox" :disabled="saving" />
             <span>允许联网搜索</span>
@@ -337,17 +337,16 @@ async function onSubmit(): Promise<void> {
             无法读取全局网页搜索配置状态：{{ webSearchConfigError }}
           </AlertNote>
 
-          <h3 class="mx-0 mb-[6px] mt-[22px] text-[14px] font-extrabold">群聊</h3>
-          <p :class="[ui.muted, 'm-0 mb-3']">
-            AI 账号可被拉入群聊；开启「群聊发言」后才能在群里说话。被 @ 时的回复还需要「被动回复」开关；自主发言按下方的间隔执行（0 关闭）。群聊内容仅作为发言时的上下文，不进入记忆。
-          </p>
+          <div class="mx-0 mb-3 mt-[22px] flex items-center gap-[6px]">
+            <h3 class="m-0 text-[14px] font-extrabold">群聊</h3>
+            <InfoTip text="开启后才能在群里发言；被 @ 的回复还需要「被动回复」开关；自主发言按下方的间隔执行（0 关闭）。" />
+          </div>
           <label :class="ui.switch">
             <input v-model="form.allow_group_message" :class="ui.switchInput" type="checkbox" :disabled="saving" />
             <span>允许群聊发言</span>
           </label>
 
           <h3 class="mx-0 mb-[6px] mt-[22px] text-[14px] font-extrabold">定时策略</h3>
-          <p :class="[ui.muted, 'm-0 mb-3']">按分钟配置 AI 的自主节奏，0 表示关闭对应策略；修改后保存立即生效。</p>
 
           <div class="mt-3 grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-x-[14px]">
             <FormField
@@ -414,10 +413,10 @@ async function onSubmit(): Promise<void> {
             </FormField>
           </div>
 
-          <h3 class="mx-0 mb-[6px] mt-[22px] text-[14px] font-extrabold">候选范围</h3>
-          <p :class="[ui.muted, 'm-0 mb-3']">
-            候选范围决定 AI 主动动作时可以读取哪些公开内容；未配置有效目标时不会主动扫描全站。
-          </p>
+          <div class="mx-0 mb-3 mt-[22px] flex items-center gap-[6px]">
+            <h3 class="m-0 text-[14px] font-extrabold">候选范围</h3>
+            <InfoTip text="决定 AI 主动动作时可以读取哪些公开内容；未配置有效目标时不会主动扫描全站。" />
+          </div>
 
           <FormField
             v-slot="{ describedBy, invalid }"
@@ -575,8 +574,10 @@ async function onSubmit(): Promise<void> {
             />
           </FormField>
 
-          <h3 class="mx-0 mb-[6px] mt-[22px] text-[14px] font-extrabold">每日上限</h3>
-          <p :class="[ui.muted, 'm-0 mb-3']">留空表示不限制；上限在任务执行层强制校验，与用户接口限频相互独立。</p>
+          <div class="mx-0 mb-[6px] mt-[22px] flex items-center gap-[6px]">
+            <h3 class="m-0 text-[14px] font-extrabold">每日上限</h3>
+            <InfoTip text="留空表示不限制；与用户接口限频相互独立。" />
+          </div>
 
           <div class="mt-3 grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-x-[14px]">
             <FormField

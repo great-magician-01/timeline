@@ -86,7 +86,6 @@ async function removeGroup(item: GroupConversation): Promise<void> {
     <div :class="[ui.stack]">
       <section :class="[ui.card, ui.cardPad]">
         <h1 :class="[ui.pageHead, ui.pageTitle]">群聊</h1>
-        <p :class="[ui.pageDesc]">和多人一起聊天。你创建的群由你管理，成员可随时退出。</p>
       </section>
 
       <section :class="[ui.card, ui.cardPad]">
@@ -131,12 +130,7 @@ async function removeGroup(item: GroupConversation): Promise<void> {
         <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'self-start']" type="button" @click="reload">重试</button>
       </template>
 
-      <EmptyState
-        v-else-if="loaded && items.length === 0"
-        icon="users"
-        title="还没有群聊"
-        description="用上方的表单创建一个群，或让朋友把你拉进群。"
-      />
+      <EmptyState v-else-if="loaded && items.length === 0" icon="users" title="还没有群聊" />
 
       <template v-else>
         <section :class="[ui.card, 'overflow-hidden']">

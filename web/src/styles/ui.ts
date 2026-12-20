@@ -10,7 +10,7 @@ export const ui = {
   cardPad: 'px-[22px] py-5',
   pageHead: 'm-0',
   pageTitle: 'm-0 text-[16.5px] font-extrabold tracking-[0.01em]',
-  pageDesc: 'm-0 mt-[2px] text-[13px] text-ink-3',
+  sectionTitleRow: 'flex items-center gap-[6px]',
   form: 'mt-[18px]',
   muted: 'text-[13px] text-ink-3',
   mono: 'tabular-nums',
@@ -31,7 +31,11 @@ export const ui = {
   buttonSpinner: 'size-[14px]! border-current! border-t-transparent! opacity-80',
 
   field: 'mb-4',
+  fieldLabelRow: 'mb-[6px] flex items-center gap-[6px]',
+  fieldLabelInline: 'block text-[13.5px] font-semibold',
   fieldLabel: 'mb-[6px] block text-[13.5px] font-semibold',
+  infoTipTrigger: 'inline-flex size-[17px] flex-none items-center justify-center rounded-full align-middle text-ink-3 transition-colors duration-[var(--dur-fast)] ease-std hover:text-ink focus-visible:text-ink',
+  infoTipBody: 'fixed z-[80] max-w-[280px] rounded-[10px] border border-solid border-border bg-surface px-3 py-2 text-left text-[12.5px] leading-[1.65] font-normal text-ink-2 break-words whitespace-normal shadow-pop',
   fieldHint: 'm-0 mt-[6px] text-[12.5px] text-ink-3',
   fieldError: 'm-0 mt-[6px] text-[12.5px] text-red',
   input:

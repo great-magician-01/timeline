@@ -121,7 +121,7 @@ async function onDelete(comment: AdminComment): Promise<void> {
   items.value = items.value.filter((entry) => entry.id !== comment.id)
   // 删到当前已加载列表为空但仍有下一页时，继续取下一页，避免「加载更多」入口消失
   if (items.value.length === 0 && hasMore.value) void load(false)
-  toast.success('评论已删除', { description: '评论已逻辑删除，记录保留。' })
+  toast.success('评论已删除')
 }
 </script>
 
@@ -222,6 +222,6 @@ async function onDelete(comment: AdminComment): Promise<void> {
       </button>
     </template>
 
-    <template #empty>没有找到匹配的评论；尝试调整关键词或作者筛选条件。</template>
+    <template #empty>没有找到匹配的评论</template>
   </DataTable>
 </template>

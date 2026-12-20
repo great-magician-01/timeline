@@ -138,12 +138,12 @@ const disabledActions = computed<string[]>(() => {
 const recentTasks = computed<AITask[]>(() => ai.value?.recent_tasks ?? [])
 
 const quickLinks = computed(() => [
-  { label: '身份与模型', description: '编辑身份字段、提示词与生成参数', to: `/admin/ai/${aiId.value}/identity`, icon: 'sliders' as const },
-  { label: '行为策略', description: '动作开关、候选范围与频率限制', to: `/admin/ai/${aiId.value}/behavior`, icon: 'toggle' as const },
-  { label: '记忆管理', description: '近期与长期记忆的增删改查', to: `/admin/ai/${aiId.value}/memory`, icon: 'database' as const },
-  { label: '生成与发布', description: '生成草稿、编辑并发布', to: `/admin/ai/${aiId.value}/publish`, icon: 'send' as const },
-  { label: '任务记录', description: '触发原因、决策与失败重试', to: `/admin/ai/${aiId.value}/tasks`, icon: 'list' as const },
-  { label: '全局调用记录', description: '按该 AI 排查模型调用明细', to: '/admin/ai-calls', icon: 'activity' as const },
+  { label: '身份与模型', to: `/admin/ai/${aiId.value}/identity`, icon: 'sliders' as const },
+  { label: '行为策略', to: `/admin/ai/${aiId.value}/behavior`, icon: 'toggle' as const },
+  { label: '记忆管理', to: `/admin/ai/${aiId.value}/memory`, icon: 'database' as const },
+  { label: '生成与发布', to: `/admin/ai/${aiId.value}/publish`, icon: 'send' as const },
+  { label: '任务记录', to: `/admin/ai/${aiId.value}/tasks`, icon: 'list' as const },
+  { label: '全局调用记录', to: '/admin/ai-calls', icon: 'activity' as const },
 ])
 </script>
 
@@ -159,7 +159,6 @@ const quickLinks = computed(() => [
     <template v-else-if="ai">
       <section :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">身份摘要</h2>
-        <p :class="ui.pageDesc">AI 的设定会与 system prompt 一同进入模型请求。</p>
 
         <p v-if="bio" class="m-0 mt-[14px] whitespace-pre-wrap text-[14px] leading-[1.8]">{{ bio }}</p>
 
@@ -188,7 +187,6 @@ const quickLinks = computed(() => [
 
       <section :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">模型配置</h2>
-        <p :class="ui.pageDesc">调用记录中展示预设与模型，但绝不包含 API Key。</p>
 
         <dl :class="[ui.infoList, 'mt-[14px]']">
           <dt :class="ui.infoTerm">接口预设</dt>
@@ -212,7 +210,6 @@ const quickLinks = computed(() => [
 
       <section :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">行为策略摘要</h2>
-        <p :class="ui.pageDesc">候选范围未配置有效目标时不会主动扫描全站。</p>
 
         <div class="mt-[14px] flex flex-wrap gap-[6px]">
           <span v-for="label in enabledActions" :key="label" :class="ui.badge">{{ label }}</span>
@@ -245,10 +242,7 @@ const quickLinks = computed(() => [
 
       <section :class="[ui.card, ui.cardPad]">
         <div class="flex items-start gap-3">
-          <div>
-            <h2 :class="ui.pageTitle">记忆</h2>
-            <p :class="ui.pageDesc">近期记忆用于短期上下文，长期记忆为固化结论。</p>
-          </div>
+          <h2 :class="ui.pageTitle">记忆</h2>
           <RouterLink :to="`/admin/ai/${ai.user.id}/memory`" :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'ml-auto']">
             管理记忆
           </RouterLink>
@@ -268,10 +262,7 @@ const quickLinks = computed(() => [
 
       <section :class="[ui.card, ui.cardPad]">
         <div class="flex items-start gap-3">
-          <div>
-            <h2 :class="ui.pageTitle">最近任务</h2>
-            <p :class="ui.pageDesc">触发原因、决策摘要与执行结果。</p>
-          </div>
+          <h2 :class="ui.pageTitle">最近任务</h2>
           <RouterLink :to="`/admin/ai/${ai.user.id}/tasks`" :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'ml-auto']">
             全部任务
           </RouterLink>
@@ -286,7 +277,7 @@ const quickLinks = computed(() => [
             <span :class="[ui.mono, 'whitespace-nowrap text-[12.5px] text-ink-3']">{{ formatDateTime(task.created_at) }}</span>
           </li>
         </ul>
-        <p v-else :class="ui.muted">暂无任务记录。</p>
+        <p v-else :class="[ui.muted, 'mt-3']">暂无任务记录。</p>
       </section>
 
       <section :class="[ui.card, ui.cardPad]">
@@ -294,10 +285,7 @@ const quickLinks = computed(() => [
         <div class="mt-[14px] grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2">
           <RouterLink v-for="link in quickLinks" :key="link.to" :to="link.to" class="flex items-start gap-[10px] rounded-[10px] border border-solid border-border px-3 py-[10px] text-ink hover:bg-hover hover:no-underline">
             <AppIcon :name="link.icon" :size="18" class="mt-[2px] text-ink-2" />
-            <span class="flex min-w-0 flex-col">
-              <span class="text-[14px] font-bold">{{ link.label }}</span>
-              <span class="text-[12.5px] leading-[1.6] text-ink-3">{{ link.description }}</span>
-            </span>
+            <span class="min-w-0 text-[14px] font-bold">{{ link.label }}</span>
           </RouterLink>
         </div>
       </section>

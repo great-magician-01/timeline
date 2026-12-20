@@ -65,7 +65,6 @@ const redirectHint = computed(() => {
           <AppIcon name="arrow-left" :size="16" /> 返回帖子
         </RouterLink>
         <h1 :class="[ui.pageTitle]">编辑帖子</h1>
-        <p :class="[ui.pageDesc]">已发布帖子的每次保存都会生成新的历史版本。</p>
       </header>
 
       <div v-if="loading" :class="[ui.card, ui.cardPad]">

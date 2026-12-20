@@ -110,9 +110,6 @@ function usernameLabel(item: AccessLogEntry): string {
   <div :class="ui.stack">
     <section :class="[ui.card, ui.cardPad]">
       <h2 :class="ui.pageTitle">IP 访问日志</h2>
-      <p :class="ui.pageDesc">
-        记录每次 HTTP 请求的来源 IP、方法、路径、状态码、耗时与登录用户；保留 30 天，过期记录由后台定时任务每小时自动清理（逻辑删除，管理端不再显示）。
-      </p>
     </section>
 
     <DataTable
@@ -215,7 +212,7 @@ function usernameLabel(item: AccessLogEntry): string {
         </span>
       </template>
 
-      <template #empty>没有匹配的访问日志；调整 IP、方法、状态、路径或用户名筛选条件后重试。</template>
+      <template #empty>没有匹配的访问日志</template>
     </DataTable>
   </div>
 </template>

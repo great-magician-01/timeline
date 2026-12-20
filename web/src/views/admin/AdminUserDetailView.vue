@@ -8,6 +8,7 @@ import AlertNote from '../../components/AlertNote.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import FormActions from '../../components/FormActions.vue'
 import FormField from '../../components/FormField.vue'
+import InfoTip from '../../components/InfoTip.vue'
 import UserAvatar from '../../components/UserAvatar.vue'
 import { useConfirm } from '../../composables/useConfirm'
 import { useDirtyTracker, useUnsavedGuard } from '../../composables/useDirtyForm'
@@ -388,7 +389,6 @@ async function onRoleChange(): Promise<void> {
 
       <section v-if="stats" :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">内容与关系概览</h2>
-        <p :class="ui.pageDesc">用于管理审核统计；数据来自当前账号的帖子、评论与关注关系。</p>
         <ul class="m-0 mt-[14px] grid list-none grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-[10px] p-0">
           <li v-for="field in STAT_FIELDS" :key="field.key" class="rounded-[10px] border border-solid border-border bg-surface-subtle px-3 py-[10px]">
             <strong class="block text-[18px] font-extrabold tabular-nums">{{ stats[field.key] }}</strong>
@@ -399,8 +399,8 @@ async function onRoleChange(): Promise<void> {
 
       <section v-if="isPending || isRejected" :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">注册审核</h2>
-        <p v-if="isPending" :class="ui.pageDesc">该账号为待审核的注册申请；通过后即可登录，拒绝后该账号无法登录。</p>
-        <p v-else :class="ui.pageDesc">该注册申请已被拒绝，账号无法登录。</p>
+        <p v-if="isPending" :class="[ui.muted, 'm-0 mt-1']">通过后即可登录，拒绝后该账号无法登录。</p>
+        <p v-else :class="[ui.muted, 'm-0 mt-1']">该注册申请已被拒绝，账号无法登录。</p>
 
         <AlertNote v-if="superAdminProtected" kind="warning">该账号为超级管理员，普通管理员不能处置。</AlertNote>
 
@@ -421,8 +421,10 @@ async function onRoleChange(): Promise<void> {
       </section>
 
       <section v-if="!isPending && !isRejected" :class="[ui.card, ui.cardPad]">
-        <h2 :class="ui.pageTitle">角色与权限</h2>
-        <p :class="ui.pageDesc">{{ roleDescription }}</p>
+        <div :class="[ui.sectionTitleRow, 'mb-3']">
+          <h2 :class="ui.pageTitle">角色与权限</h2>
+          <InfoTip v-if="roleDescription" :text="roleDescription" />
+        </div>
 
         <AlertNote v-if="roleNotice" kind="success">{{ roleNotice }}</AlertNote>
         <AlertNote v-if="roleError" kind="error">{{ roleError }}</AlertNote>
@@ -444,7 +446,6 @@ async function onRoleChange(): Promise<void> {
 
       <section v-if="!isPending && !isRejected" :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">账号状态</h2>
-        <p :class="ui.pageDesc">停用后该用户的所有会话立即失效；恢复后可以重新登录。</p>
 
         <AlertNote v-if="superAdminProtected" kind="warning">该账号为超级管理员，普通管理员不能处置。</AlertNote>
 
@@ -467,7 +468,6 @@ async function onRoleChange(): Promise<void> {
 
       <section v-if="!isPending && !isRejected" :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">重置密码</h2>
-        <p :class="ui.pageDesc">管理员直接设置新密码；重置后该用户的所有会话立即失效，旧密码不会回显。</p>
 
         <AlertNote v-if="superAdminProtected" kind="warning">该账号为超级管理员，普通管理员不能处置。</AlertNote>
 

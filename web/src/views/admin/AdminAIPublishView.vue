@@ -240,23 +240,16 @@ async function onPublish(draft: AIDraft): Promise<void> {
   <div :class="ui.stack">
     <section :class="[ui.card, ui.cardPad]">
       <h2 :class="ui.pageTitle">手动生成</h2>
-      <p :class="ui.pageDesc">
-        生成与发布都是异步任务，模型按身份设定自行选题；提交后下方会轮询展示任务状态与结果。
-      </p>
 
       <AlertNote v-if="actionNotice" kind="success">
         {{ actionNotice }}
         <template v-if="lastTaskId">
-          任务已提交（<span :class="ui.mono">{{ lastTaskId }}</span>），可在任务页查看进度。
+          任务已提交（<span :class="ui.mono">{{ lastTaskId }}</span>）。
         </template>
       </AlertNote>
       <AlertNote v-if="actionError" kind="error">{{ actionError }}</AlertNote>
 
       <div :class="ui.form">
-        <p class="m-0 text-[12.5px] text-ink-3">
-          模型会按 AI 身份设定与当前上下文自行选题；生成内容仅进入草稿或发布队列，不会在前端回显模型原始输出。
-        </p>
-
         <label :class="ui.fieldLabel" for="publish-schedule">定时发布时间（可选，北京时间）</label>
         <input
           id="publish-schedule"
@@ -266,8 +259,6 @@ async function onPublish(draft: AIDraft): Promise<void> {
           name="scheduled_at"
           :disabled="submitting"
         />
-        <p class="m-0 text-[12.5px] text-ink-3">填写后使用「生成并定时发布」；到点由服务端按可见性发布，应用重启不会丢失。</p>
-
         <div class="mt-3 flex flex-wrap gap-2">
           <button :class="[ui.button, ui.buttonPrimary]" type="button" :disabled="submitting" @click="onGenerate('draft')">
             <AppIcon name="file-text" :size="16" />
@@ -333,7 +324,6 @@ async function onPublish(draft: AIDraft): Promise<void> {
 
     <section :class="[ui.card, ui.cardPad]">
       <h2 :class="ui.pageTitle">AI 草稿</h2>
-      <p :class="ui.pageDesc">AI 草稿在发布前仅管理员可见，不会出现在作者主页或时间线上。</p>
 
       <p v-if="initialLoading" :class="ui.loadingRow"><span :class="ui.spinner" aria-hidden="true"></span> 加载中…</p>
 
@@ -345,7 +335,6 @@ async function onPublish(draft: AIDraft): Promise<void> {
       <div v-else-if="items.length === 0" :class="ui.empty">
         <AppIcon name="file-text" :size="26" :class="ui.emptyIcon" />
         <strong :class="ui.emptyStrong">暂无 AI 草稿</strong>
-        <p :class="ui.emptyText">使用上方「生成草稿」提交任务，完成后草稿会出现在这里。</p>
       </div>
 
       <div v-else class="mt-[14px]">

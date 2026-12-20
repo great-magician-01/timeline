@@ -239,10 +239,7 @@ async function onClear(): Promise<void> {
   <div :class="ui.stack">
     <section :class="[ui.card, ui.cardPad]">
       <div class="flex flex-wrap items-start gap-3">
-        <div>
-          <h2 :class="ui.pageTitle">记忆</h2>
-          <p :class="ui.pageDesc">手动维护的记忆同样参与生成；清空只影响当前分区。</p>
-        </div>
+        <h2 :class="ui.pageTitle">记忆</h2>
         <div :class="[ui.segment, 'ml-auto']" role="group" aria-label="记忆类型">
           <button type="button" :class="[ui.segmentButton, memoryType === 'recent' ? ui.segmentButtonActive : '']" @click="setType('recent')">
             近期记忆
@@ -293,10 +290,7 @@ async function onClear(): Promise<void> {
     </section>
 
     <section :class="[ui.card, ui.cardPad]">
-      <h2 :class="ui.pageTitle">添加记忆</h2>
-      <p :class="ui.pageDesc">
-        将写入「{{ memoryType === 'recent' ? '近期记忆' : '长期记忆' }}」分区；添加后立即生效。
-      </p>
+      <h2 :class="ui.pageTitle">添加记忆（{{ memoryType === 'recent' ? '近期记忆' : '长期记忆' }}）</h2>
 
       <AlertNote v-if="createNotice" kind="success">{{ createNotice }}</AlertNote>
       <AlertNote v-if="createError" kind="error">{{ createError }}</AlertNote>
@@ -367,7 +361,6 @@ async function onClear(): Promise<void> {
       <button :class="[ui.button, ui.buttonDanger, ui.buttonSmall]" type="button" :disabled="clearing" @click="onClear">
         {{ clearing ? '清空中…' : `清空本类记忆（${memoryType === 'recent' ? '近期' : '长期'}）` }}
       </button>
-      <span :class="ui.muted">只清空当前类型的记忆，不影响另一类，也不删除原始内容。</span>
     </div>
 
     <AlertNote v-if="actionNotice" kind="success">{{ actionNotice }}</AlertNote>
@@ -384,7 +377,6 @@ async function onClear(): Promise<void> {
       <div :class="ui.empty">
         <AppIcon name="database" :size="26" :class="ui.emptyIcon" />
         <strong :class="ui.emptyStrong">该分区暂无记忆</strong>
-        <p :class="ui.emptyText">可以手动添加，或等待 AI 在任务中自行沉淀。</p>
       </div>
     </section>
 

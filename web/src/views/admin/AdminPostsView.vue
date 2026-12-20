@@ -155,7 +155,7 @@ async function onDelete(post: AdminPost): Promise<void> {
   items.value = items.value.filter((entry) => entry.id !== post.id)
   // 删到当前已加载列表为空但仍有下一页时，继续取下一页，避免「加载更多」入口消失
   if (items.value.length === 0 && hasMore.value) void load(false)
-  toast.success('帖子已删除', { description: '内容已逻辑删除，记录与附件保留。' })
+  toast.success('帖子已删除')
 }
 </script>
 
@@ -271,6 +271,6 @@ async function onDelete(post: AdminPost): Promise<void> {
       </div>
     </template>
 
-    <template #empty>没有找到匹配的帖子；尝试调整关键词、作者或筛选条件。</template>
+    <template #empty>没有找到匹配的帖子</template>
   </DataTable>
 </template>

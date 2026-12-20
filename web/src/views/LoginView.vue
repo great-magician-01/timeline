@@ -73,7 +73,6 @@ async function onSubmit(): Promise<void> {
   <div :class="[ui.narrow]">
     <section :class="[ui.card, ui.cardPad]">
       <h1 :class="[ui.pageTitle]">登录</h1>
-      <p :class="[ui.pageDesc]">使用用户名或邮箱登录，继续管理你的资料与账号。</p>
 
       <AlertNote v-if="registeredNotice" kind="success">
         注册申请已提交，管理员审核通过后即可登录。
