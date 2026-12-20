@@ -99,7 +99,6 @@ const activeFolderLabel = computed(() => {
     <div :class="[ui.stack]">
       <header :class="[ui.pageHead]">
         <h1 :class="[ui.pageTitle]">我的收藏</h1>
-        <p :class="[ui.pageDesc]">收藏只有你自己可见；帖子被删除或不再可见时会自动从列表隐藏，恢复可见后重新出现。</p>
       </header>
 
       <div class="flex flex-wrap items-center gap-1 border-b border-solid border-border">
@@ -149,7 +148,7 @@ const activeFolderLabel = computed(() => {
         :count="items.length"
         empty-icon="bookmark"
         :empty-title="`「${activeFolderLabel}」还没有收藏`"
-        empty-description="在帖子卡片的收藏按钮上点击即可收藏；收藏夹分组可以在「管理收藏夹」中创建。"
+        empty-description="在帖子卡片上点击收藏按钮即可收藏。"
         @load-more="loadMore"
         @retry="reload"
       >

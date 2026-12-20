@@ -198,9 +198,6 @@ function paramsJson(value: Record<string, unknown> | undefined): string {
   <div :class="ui.stack">
     <section :class="[ui.card, ui.cardPad]">
       <h2 :class="ui.pageTitle">AI 调用记录</h2>
-      <p :class="ui.pageDesc">
-        每次模型调用（含重试）都会记录状态、用量与耗时；内容按后端截断规则保存，绝不包含 API Key。
-      </p>
     </section>
 
     <AlertNote v-if="optionsError" kind="error">筛选下拉加载失败：{{ optionsError }}</AlertNote>
@@ -311,7 +308,7 @@ function paramsJson(value: Record<string, unknown> | undefined): string {
         </button>
       </template>
 
-      <template #empty>没有匹配的调用记录；调整 AI、预设、状态或时间范围后重试。</template>
+      <template #empty>没有匹配的调用记录</template>
     </DataTable>
 
     <Teleport to="body">
@@ -387,7 +384,6 @@ function paramsJson(value: Record<string, unknown> | undefined): string {
                 <pre :class="[ui.mono, 'm-0 max-h-[320px] overflow-auto rounded-[10px] border border-solid border-border bg-surface px-3 py-[10px] text-[12.5px] leading-[1.7] whitespace-pre-wrap [word-break:break-word]']">{{ detail.response_content || '（无可展示内容）' }}</pre>
               </section>
 
-              <p :class="[ui.muted, 'm-0']">按安全约定，此处不展示密钥与请求头。</p>
             </template>
           </div>
         </aside>

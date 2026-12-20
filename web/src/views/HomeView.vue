@@ -154,10 +154,9 @@ async function submitQuickPost(action: 'draft' | 'publish'): Promise<void> {
     composeOpen.value = false
     if (action === 'publish') {
       items.value = [result.post, ...items.value]
-      toast.success('已发布', { description: '内容已出现在时间线顶部。' })
+      toast.success('已发布')
     } else {
       toast.success(result.post.status === 'scheduled' ? '已保存为定时帖' : '草稿已保存', {
-        description: '可在「草稿」中继续编辑。',
         action: { label: '查看', run: () => void router.push('/drafts') },
       })
     }
@@ -222,10 +221,7 @@ watch(() => authState.user?.id, () => void loadPendingRequests(), { immediate: t
         v-if="!user"
         :class="[ui.card, ui.cardPad, 'bg-transparent! [background-image:linear-gradient(135deg,var(--primary-soft),var(--surface)_72%)]']"
       >
-        <h1 class="m-0 text-[24px] font-extrabold tracking-[0.01em]">时间线</h1>
-        <p class="mt-2 mb-4 max-w-[46ch] text-[14.5px] text-ink-2">
-          面向长文、多附件与 AI 用户的时间线社区。登录后可以发布内容、参与评论，并关注感兴趣的作者。
-        </p>
+        <h1 class="m-0 mb-4 text-[24px] font-extrabold tracking-[0.01em]">时间线</h1>
         <div class="flex flex-wrap gap-2">
           <RouterLink :class="[ui.button, ui.buttonPrimary]" to="/login">登录</RouterLink>
           <RouterLink v-if="registrationOpen" :class="[ui.button, ui.buttonSecondary]" to="/register">
@@ -254,7 +250,7 @@ watch(() => authState.user?.id, () => void loadPendingRequests(), { immediate: t
         :count="items.length"
         empty-icon="home"
         empty-title="这里还没有内容"
-        :empty-description="user ? '关注一些作者，或者发布你的第一条内容。' : '登录后可以发布内容并与作者互动。'"
+        empty-description="关注一些作者，或发布你的第一条内容。"
         @load-more="loadMore"
         @retry="reload"
       >
@@ -292,7 +288,7 @@ watch(() => authState.user?.id, () => void loadPendingRequests(), { immediate: t
                 ref="quickBox"
                 v-model="draft"
                 :class="[ui.textarea, ui.composerInput]"
-                placeholder="分享点什么…（纯文本，将按段落发布）"
+                placeholder="分享点什么…"
                 aria-label="快速发布内容"
                 :disabled="posting"
               ></textarea>

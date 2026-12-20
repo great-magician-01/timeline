@@ -34,7 +34,6 @@ function removeItem(id: string): void {
         :count="items.length"
         empty-icon="users"
         empty-title="还没有关注任何人"
-        empty-description="关注感兴趣的作者后，这里会显示他们发布的内容；待批准的关注申请不会生效。"
         @load-more="loadMore"
         @retry="reload"
       >

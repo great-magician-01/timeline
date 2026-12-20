@@ -158,11 +158,8 @@ function previewURL(attachment: Attachment): string {
           <AppIcon name="folder" :size="15" />
           从网盘选择
         </button>
-        <span
-          :class="['text-[12.5px]', dragging ? 'font-semibold text-primary' : 'text-ink-3']"
-          aria-live="polite"
-        >
-          {{ dragging ? '松开鼠标即可上传' : '上传后自动保存到我的网盘；支持图片、视频与文件' }}
+        <span v-if="dragging" class="text-[12.5px] font-semibold text-primary" aria-live="polite">
+          松开鼠标即可上传
         </span>
       </div>
     </slot>

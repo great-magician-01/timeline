@@ -65,7 +65,6 @@ async function removeDraft(draft: DraftSummary): Promise<void> {
     <div :class="[ui.stack]">
       <header :class="[ui.pageHead]">
         <h1 :class="[ui.pageTitle]">草稿</h1>
-        <p :class="[ui.pageDesc]">草稿只有你自己可见；发布前可以随时继续编辑或删除。</p>
       </header>
 
       <div v-if="loading" :class="[ui.card, ui.cardPad]">
@@ -78,11 +77,7 @@ async function removeDraft(draft: DraftSummary): Promise<void> {
       </template>
 
       <section v-else-if="items.length === 0" :class="[ui.card]">
-        <EmptyState
-          icon="file-text"
-          title="还没有草稿"
-          description="在发布页面保存草稿后会出现在这里。"
-        />
+        <EmptyState icon="file-text" title="还没有草稿" />
       </section>
 
       <template v-else>

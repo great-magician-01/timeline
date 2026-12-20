@@ -68,7 +68,6 @@ async function remove(user: PublicUser): Promise<void> {
     <div :class="[ui.stack]">
       <section :class="[ui.card, ui.cardPad]">
         <h1 :class="[ui.pageHead, ui.pageTitle]">@{{ username }} 的粉丝</h1>
-        <p :class="[ui.pageDesc]">这里只显示已生效的关注关系，待批准的申请不算粉丝。</p>
       </section>
 
       <p v-if="loading" :class="[ui.card, ui.loadingRow]">
@@ -80,12 +79,7 @@ async function remove(user: PublicUser): Promise<void> {
         <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'self-start']" type="button" @click="reload">重试</button>
       </template>
 
-      <EmptyState
-        v-else-if="loaded && items.length === 0"
-        icon="users"
-        title="还没有粉丝"
-        description="当其他用户关注这个账号后，会显示在这里。"
-      />
+      <EmptyState v-else-if="loaded && items.length === 0" icon="users" title="还没有粉丝" />
 
       <template v-else>
         <section :class="[ui.card, 'overflow-hidden']">

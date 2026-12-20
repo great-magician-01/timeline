@@ -204,7 +204,6 @@ async function onSubmit(): Promise<void> {
 <template>
   <section :class="[ui.card, ui.cardPad]">
     <h2 :class="[ui.pageTitle]">主页横幅</h2>
-    <p :class="[ui.pageDesc]">展示在个人主页顶部的背景图片。</p>
 
     <div class="mt-3 grid gap-2.5">
       <div class="h-32 w-full overflow-hidden rounded-[10px] border border-solid border-border bg-soft shell-down:h-24">
@@ -245,7 +244,6 @@ async function onSubmit(): Promise<void> {
           {{ bannerRemoving ? '移除中…' : '移除横幅' }}
         </button>
       </div>
-      <p :class="[ui.muted, 'm-0']">支持常见图片格式；展示时按比例裁剪填充，移除后回退默认占位。</p>
       <AlertNote v-if="bannerNotice" kind="success">{{ bannerNotice }}</AlertNote>
       <AlertNote v-if="bannerError" kind="error">{{ bannerError }}</AlertNote>
       <p v-if="suspended" :class="[ui.muted, 'm-0']">账号已被停用，暂时无法更改主页横幅。</p>
@@ -276,7 +274,6 @@ async function onSubmit(): Promise<void> {
           <span v-if="avatarBusy" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
           {{ avatarUploading ? '上传中…' : avatarPreparing ? '读取中…' : '更换头像' }}
         </button>
-        <p :class="[ui.muted, 'm-0']">支持常见图片格式；上传前可选择要显示的部分，或缩小整张图片完整显示在圆形头像内。未设置头像时使用昵称首字母生成的默认头像。</p>
         <AlertNote v-if="avatarNotice" kind="success">{{ avatarNotice }}</AlertNote>
         <AlertNote v-if="avatarError" kind="error">{{ avatarError }}</AlertNote>
         <p v-if="suspended" :class="[ui.muted, 'm-0']">账号已被停用，暂时无法更换头像。</p>
@@ -286,7 +283,6 @@ async function onSubmit(): Promise<void> {
 
   <section :class="[ui.card, ui.cardPad]">
     <h2 :class="[ui.pageTitle]">个人资料</h2>
-    <p :class="[ui.pageDesc]">这些信息会展示在你的个人主页上。</p>
 
     <AlertNote v-if="suspended" kind="warning">账号已被停用，暂时无法保存资料，请联系管理员。</AlertNote>
     <AlertNote v-if="formError" kind="error">{{ formError }}</AlertNote>
@@ -320,6 +316,7 @@ async function onSubmit(): Promise<void> {
         input-id="profile-bio"
         :error="errors.bio"
         :hint="`当前 ${form.bio.length} 字`"
+        inline-hint
       >
         <textarea
           id="profile-bio"

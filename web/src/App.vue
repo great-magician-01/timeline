@@ -414,10 +414,7 @@ const shellClass = computed(() => [
           <Transition name="tl-dialog" appear>
             <div :class="ui.dialog" role="dialog" aria-modal="true" aria-label="快捷键">
               <div :class="ui.dialogHead">
-                <div class="min-w-0 flex-1">
-                  <h2 :class="ui.dialogTitle">快捷键</h2>
-                  <p class="m-0 mt-[2px] text-[12.5px] text-ink-3">在输入框外生效</p>
-                </div>
+                <h2 :class="[ui.dialogTitle, 'min-w-0 flex-1']">快捷键</h2>
                 <button type="button" :class="ui.iconButton" aria-label="关闭" @click="shortcutsOpen = false">
                   <AppIcon name="x" :size="16" />
                 </button>

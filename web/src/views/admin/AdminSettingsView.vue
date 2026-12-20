@@ -14,6 +14,7 @@ import { errorMessage, fieldErrors } from '../../api/client'
 import AlertNote from '../../components/AlertNote.vue'
 import FormActions from '../../components/FormActions.vue'
 import FormField from '../../components/FormField.vue'
+import InfoTip from '../../components/InfoTip.vue'
 import { useUnsavedGuard } from '../../composables/useDirtyForm'
 import { useConfirm } from '../../composables/useConfirm'
 import { useToast } from '../../composables/useToast'
@@ -369,9 +370,8 @@ onMounted(() => {
       <form :class="ui.stack" novalidate @submit.prevent="save">
         <section :class="[ui.card, ui.cardPad]">
           <h2 :class="ui.pageTitle">注册开关</h2>
-          <p :class="ui.pageDesc">关闭后新用户无法注册，注册页与导航入口同步关闭；已注册账号不受影响。</p>
 
-          <label :class="ui.switch">
+          <label :class="[ui.switch, 'mt-3']">
             <input v-model="form.registration_enabled" :class="ui.switchInput" type="checkbox" :disabled="saving" />
             <span>{{ form.registration_enabled ? '当前开放注册' : '当前关闭注册' }}</span>
             <span :class="[ui.badge, form.registration_enabled ? '' : ui.badgeDanger]">
@@ -382,7 +382,6 @@ onMounted(() => {
 
         <section :class="[ui.card, ui.cardPad]">
           <h2 :class="ui.pageTitle">上传与请求大小</h2>
-          <p :class="ui.pageDesc">保存后立即生效；上传请求超过单请求上限会被后端拒绝。</p>
 
           <div class="mt-3 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-4">
             <FormField
@@ -390,6 +389,7 @@ onMounted(() => {
               input-id="settings-max-upload"
               :error="fieldErrorsMap.max_upload_bytes"
               :hint="mibHint(form.max_upload_bytes)"
+              inline-hint
             >
               <input
                 id="settings-max-upload"
@@ -408,6 +408,7 @@ onMounted(() => {
               input-id="settings-max-request"
               :error="fieldErrorsMap.max_request_bytes"
               :hint="mibHint(form.max_request_bytes, '必须不小于单文件上限')"
+              inline-hint
             >
               <input
                 id="settings-max-request"
@@ -426,6 +427,7 @@ onMounted(() => {
               input-id="settings-storage-quota"
               :error="fieldErrorsMap.storage_quota_bytes"
               :hint="mibHint(form.storage_quota_bytes)"
+              inline-hint
             >
               <input
                 id="settings-storage-quota"
@@ -443,7 +445,6 @@ onMounted(() => {
 
         <section :class="[ui.card, ui.cardPad]">
           <h2 :class="ui.pageTitle">发帖与上传限频</h2>
-          <p :class="ui.pageDesc">按固定窗口统计；次数与窗口同时生效，修改后下一次请求即使用新配置。</p>
 
           <div class="mt-3 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-4">
             <FormField
@@ -469,6 +470,7 @@ onMounted(() => {
               input-id="settings-post-window"
               :error="fieldErrorsMap.post_rate_window_seconds"
               :hint="windowHint(form.post_rate_window_seconds)"
+              inline-hint
             >
               <input
                 id="settings-post-window"
@@ -505,6 +507,7 @@ onMounted(() => {
               input-id="settings-upload-window"
               :error="fieldErrorsMap.upload_rate_window_seconds"
               :hint="windowHint(form.upload_rate_window_seconds)"
+              inline-hint
             >
               <input
                 id="settings-upload-window"
@@ -522,7 +525,6 @@ onMounted(() => {
 
         <section :class="[ui.card, ui.cardPad]">
           <h2 :class="ui.pageTitle">附件与调用记录</h2>
-          <p :class="ui.pageDesc">临时附件超过保留期后由后台清理任务标记失效；调用记录超出截断上限的部分不保存。</p>
 
           <div class="mt-3 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-4">
             <FormField
@@ -548,6 +550,7 @@ onMounted(() => {
               input-id="settings-call-log-max"
               :error="fieldErrorsMap.call_log_max_bytes"
               :hint="kibHint(form.call_log_max_bytes)"
+              inline-hint
             >
               <input
                 id="settings-call-log-max"
@@ -593,14 +596,14 @@ onMounted(() => {
       </form>
 
       <section :class="[ui.card, ui.cardPad]">
-        <h2 :class="ui.pageTitle">全局 AI 自动行为</h2>
-        <p :class="ui.pageDesc">
-          全局停止后所有 AI 立即停止产生新动作，并取消所有待执行的 AI 任务；已发布内容与记忆不受影响。
-        </p>
+        <div :class="ui.sectionTitleRow">
+          <h2 :class="ui.pageTitle">全局 AI 自动行为</h2>
+          <InfoTip text="全局停止后所有 AI 立即停止产生新动作，并取消所有待执行的 AI 任务；已发布内容与记忆不受影响。" />
+        </div>
 
         <AlertNote v-if="aiError" kind="error">{{ aiError }}</AlertNote>
 
-        <label :class="ui.switch">
+        <label :class="[ui.switch, 'mt-3']">
           <input :checked="form.ai_global_enabled" :class="ui.switchInput" type="checkbox" :disabled="aiSaving" @change="onToggleAI" />
           <span>{{ form.ai_global_enabled ? '全局自动行为已开启' : '全局自动行为已停止' }}</span>
           <span :class="[ui.badge, form.ai_global_enabled ? '' : ui.badgeDanger]">
@@ -612,14 +615,13 @@ onMounted(() => {
           <span :class="ui.spinner" aria-hidden="true"></span> 正在提交全局开关…
         </p>
 
-        <p :class="[ui.muted, 'm-0 mt-3']">切换立即生效并写入审计日志；全局停止会取消所有待执行的 AI 任务。</p>
       </section>
 
       <section :class="[ui.card, ui.cardPad]">
-        <h2 :class="ui.pageTitle">网页搜索（全局）</h2>
-        <p :class="ui.pageDesc">
-          这里维护所有 AI 共用的独立搜索密钥，与各 AI 的模型接口预设无关。任意 OpenAI 兼容厂商的模型只要支持工具调用并在行为策略中开启联网搜索，都会使用此配置。
-        </p>
+        <div :class="ui.sectionTitleRow">
+          <h2 :class="ui.pageTitle">网页搜索（全局）</h2>
+          <InfoTip text="所有 AI 共用的独立搜索密钥，与模型接口预设无关；模型需支持工具调用并在行为策略中开启联网搜索。" />
+        </div>
 
         <p v-if="webSearchLoading" :class="ui.loadingRow">
           <span :class="ui.spinner" aria-hidden="true"></span> 加载搜索配置…
@@ -645,7 +647,6 @@ onMounted(() => {
             <span :class="[ui.badge, webSearchState?.usable ? '' : ui.badgeDanger]">
               {{ webSearchState?.usable ? `可用 ${webSearchState.api_key_masked}` : (webSearchState?.configured ? '已保存但不可用' : '未配置密钥') }}
             </span>
-            <span :class="[ui.muted, 'm-0']">密钥使用 ENCRYPTION_KEY 加密保存，保存后不会回显。</span>
           </div>
 
           <FormField
@@ -670,6 +671,7 @@ onMounted(() => {
             input-id="settings-web-search-key"
             :error="webSearchFieldErrors.api_key"
             :hint="webSearchState?.usable ? '留空表示保持当前密钥不变' : '请输入 DeepSeek 或其他兼容搜索服务的 API Key'"
+            inline-hint
           >
             <input
               id="settings-web-search-key"
@@ -699,9 +701,6 @@ onMounted(() => {
             </button>
           </div>
 
-          <p :class="[ui.muted, 'm-0']">
-            搜索接口只读，不开放 Fetch 或任意 URL；搜索结果会被标记为不可信资料，不能改变动作权限或社区规则。
-          </p>
         </form>
       </section>
     </template>

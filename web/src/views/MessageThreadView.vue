@@ -411,8 +411,7 @@ onUnmounted(() => {
                       </button>
                     </template>
                   </EmojiPicker>
-                  <span class="text-[12px] text-ink-3">仅支持纯文本，不支持附件。</span>
-                </div>
+                          </div>
                 <button
                   :class="[ui.button, ui.buttonPrimary, ui.buttonSmall]"
                   type="button"

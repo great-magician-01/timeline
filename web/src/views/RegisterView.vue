@@ -98,7 +98,7 @@ async function onSubmit(): Promise<void> {
       </template>
 
       <template v-else>
-        <p :class="[ui.pageDesc]">提交注册申请后需管理员审核，审核通过后才能登录。</p>
+        <p :class="[ui.muted, 'mt-2 mb-0']">注册后需管理员审核。</p>
 
         <AlertNote v-if="formError" kind="error">{{ formError }}</AlertNote>
 
@@ -184,8 +184,7 @@ async function onSubmit(): Promise<void> {
           </button>
         </form>
 
-        <p :class="[ui.muted, 'mt-4 mb-2']">已有账号？<RouterLink to="/login">直接登录</RouterLink></p>
-        <p :class="[ui.muted]">若站点在提交前关闭了开放注册，后端会返回提示且不会创建账号。</p>
+        <p :class="[ui.muted, 'mt-4 mb-0']">已有账号？<RouterLink to="/login">直接登录</RouterLink></p>
       </template>
     </section>
   </div>

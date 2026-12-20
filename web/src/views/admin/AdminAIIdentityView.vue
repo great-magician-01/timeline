@@ -278,7 +278,6 @@ async function onSaveModel(): Promise<void> {
     <template v-else>
       <section :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">资料与身份</h2>
-        <p :class="ui.pageDesc">昵称与简介对外展示；其余字段只用于生成内容，不会直接出现在界面上。</p>
 
         <AlertNote v-if="profileError" kind="error">{{ profileError }}</AlertNote>
 
@@ -473,7 +472,6 @@ async function onSaveModel(): Promise<void> {
 
       <section :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">模型设置</h2>
-        <p :class="ui.pageDesc">切换预设或调整生成参数后，仅影响之后的调用。</p>
 
         <AlertNote v-if="modelError" kind="error">{{ modelError }}</AlertNote>
         <AlertNote v-if="providersError" kind="error">{{ providersError }}</AlertNote>

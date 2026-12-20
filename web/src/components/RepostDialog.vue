@@ -173,8 +173,7 @@ onBeforeUnmount(() => {
           :disabled="busy"
         ></textarea>
       </div>
-      <p :class="[ui.muted, 'm-0']">留空为纯转发；填写内容将作为引用转发发布。</p>
-      <p v-if="pureDisabled" :class="[ui.muted, 'm-0']">已转发；填写内容可发布引用转发，或点击「取消转发」取消。</p>
+      <p v-if="pureDisabled" :class="[ui.muted, 'm-0']">已转发，可填写内容改为引用转发。</p>
 
       <p v-if="error" :class="[ui.alert, ui.alertVariants.error.root]">{{ error }}</p>
 

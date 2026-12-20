@@ -8,7 +8,6 @@ import { ui } from '../../styles/ui'
     <div :class="[ui.stack]">
       <header :class="[ui.pageHead]">
         <h1 :class="[ui.pageTitle]">设置</h1>
-        <p :class="[ui.pageDesc]">管理个人资料、账号安全与隐私偏好。</p>
       </header>
 
       <nav :class="[ui.tabs]" aria-label="设置分区">
