@@ -132,10 +132,9 @@ function confirm(): void {
         <header class="flex items-center gap-3 border-b border-solid border-border px-[18px] py-3">
           <AppIcon name="folder" :size="19" />
           <h2 class="m-0 text-[15.5px] font-extrabold">从网盘选择</h2>
-          <span :class="[ui.muted, 'ml-auto hidden sm:inline']">可多选，文件不会被复制</span>
           <button
             type="button"
-            class="flex size-[30px] flex-none items-center justify-center rounded-[7px] text-ink-3 hover:bg-hover hover:text-ink"
+            class="ml-auto flex size-[30px] flex-none items-center justify-center rounded-[7px] text-ink-3 hover:bg-hover hover:text-ink"
             aria-label="关闭"
             @click="emit('close')"
           >

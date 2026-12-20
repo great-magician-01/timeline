@@ -282,14 +282,14 @@ watch(groupId, () => void load(++loadSeq), { immediate: true })
               </div>
             </form>
             <form class="grid gap-2" @submit.prevent="invite">
-              <label class="text-[13px] font-semibold text-ink-2" for="group-invite">拉人（用户名，空格或逗号分隔，一次最多 20 人）</label>
+              <label class="text-[13px] font-semibold text-ink-2" for="group-invite">拉人</label>
               <div class="flex gap-2">
                 <input
                   id="group-invite"
                   v-model="inviteInput"
                   :class="[ui.input]"
                   type="text"
-                  placeholder="用户名"
+                  placeholder="用户名，空格或逗号分隔（最多 20 人）"
                   :disabled="busy"
                 />
                 <button
@@ -321,8 +321,7 @@ watch(groupId, () => void load(++loadSeq), { immediate: true })
         <!-- 普通成员：退出 -->
         <section v-else-if="active" :class="[ui.card, ui.cardPad]">
           <div class="flex items-center justify-between gap-2">
-            <p class="m-0 text-[13px] text-ink-2">你可以随时退出这个群。</p>
-            <button
+                <button
               :class="[ui.button, ui.buttonDanger, ui.buttonSmall]"
               type="button"
               :disabled="busy"

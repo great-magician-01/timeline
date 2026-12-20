@@ -3,9 +3,9 @@
 // 状态提示与冲突处理遵循 docs/WORKFLOWS.md §3.4 与 docs/REQUIREMENTS.md 6.4。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import AppIcon from './AppIcon.vue'
 import AlertNote from './AlertNote.vue'
 import DrivePicker from './DrivePicker.vue'
+import InfoTip from './InfoTip.vue'
 import MediaUploader from './MediaUploader.vue'
 import RichTextEditor from './RichTextEditor.vue'
 import UserAvatar from './UserAvatar.vue'
@@ -438,12 +438,12 @@ const saveLabel = computed(() => {
 
     <div class="flex flex-wrap items-center gap-[10px]">
       <label class="text-[13px] font-semibold text-ink-2" for="visibility">可见性</label>
+      <InfoTip text="只有公开帖子允许被转发或引用。" />
       <select id="visibility" v-model="visibility" :class="[ui.input, 'max-w-[220px]']" :disabled="busy">
-        <option value="public">公开：所有人可见</option>
+        <option value="public">公开</option>
         <option value="followers">仅关注者</option>
         <option value="private">仅自己</option>
       </select>
-      <span :class="ui.muted">只有公开帖子允许被转发或引用</span>
     </div>
 
     <MediaUploader
@@ -530,12 +530,6 @@ const saveLabel = computed(() => {
           取消定时
         </button>
       </div>
-      <p :class="ui.muted">到点后由服务端任务按当前可见性发布；应用重启不会丢失。</p>
     </div>
-
-    <p v-if="isPublished" :class="ui.muted">
-      <AppIcon name="info" :size="14" />
-      保存后会生成新版本，历史版本与其中的附件仍可被有权查看者查阅。
-    </p>
   </div>
 </template>

@@ -211,7 +211,6 @@ function toggleVersion(version: AdminPostVersion): void {
 
       <section :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">历史版本</h2>
-        <p :class="ui.pageDesc">已发布帖子的每次编辑都会追加版本；展开可查看该版本完整正文。</p>
         <ul v-if="detail.versions.length > 0" class="m-0 mt-[14px] list-none p-0">
           <li v-for="version in detail.versions" :key="version.id" class="p-0">
             <div class="flex flex-wrap items-center gap-[10px] border-b border-solid border-border py-[9px] text-[13.5px] last:border-b-0">
@@ -229,12 +228,11 @@ function toggleVersion(version: AdminPostVersion): void {
             ></div>
           </li>
         </ul>
-        <p v-else :class="ui.muted">暂无历史版本。</p>
+        <p v-else :class="[ui.muted, 'mt-3']">暂无历史版本。</p>
       </section>
 
       <section :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">附件</h2>
-        <p :class="ui.pageDesc">附件与衍生文件只标记状态，不做物理删除；删除会写入审计日志。</p>
 
         <AlertNote v-if="attachmentNotice" kind="success">{{ attachmentNotice }}</AlertNote>
         <AlertNote v-if="attachmentError" kind="error">{{ attachmentError }}</AlertNote>
@@ -257,12 +255,11 @@ function toggleVersion(version: AdminPostVersion): void {
             </button>
           </li>
         </ul>
-        <p v-else :class="ui.muted">该帖子没有附件。</p>
+        <p v-else :class="[ui.muted, 'mt-3']">该帖子没有附件。</p>
       </section>
 
       <section :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">评论上下文（{{ detail.comment_count }}）</h2>
-        <p :class="ui.pageDesc">供审核判断评论语境；删除评论请前往评论审核页面。</p>
         <ul v-if="detail.comments.length > 0" class="m-0 mt-[14px] grid list-none gap-[10px] p-0">
           <li v-for="comment in detail.comments" :key="comment.id" class="rounded-[10px] border border-solid border-border bg-surface-subtle px-3 py-[10px]">
             <div class="flex flex-wrap items-center gap-2 text-[13px]">
@@ -278,16 +275,15 @@ function toggleVersion(version: AdminPostVersion): void {
             <div v-else class="mt-[6px] text-[13.5px] leading-[1.7] [word-break:break-word] [&_img]:h-auto [&_img]:max-w-full" v-html="comment.content_html"></div>
           </li>
         </ul>
-        <p v-else :class="ui.muted">该帖子暂无评论。</p>
+        <p v-else :class="[ui.muted, 'mt-3']">该帖子暂无评论。</p>
       </section>
 
       <section :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">处置</h2>
-        <p :class="ui.pageDesc">逻辑删除后作者与读者都不再看到该内容，操作会写入审计日志。</p>
 
         <AlertNote v-if="actionError" kind="error">{{ actionError }}</AlertNote>
 
-        <button :class="[ui.button, ui.buttonDanger]" type="button" :disabled="deleting" @click="onDelete">
+        <button :class="[ui.button, ui.buttonDanger, 'mt-3']" type="button" :disabled="deleting" @click="onDelete">
           <span v-if="deleting" :class="[ui.spinner, ui.buttonSpinner]" aria-hidden="true"></span>
           {{ deleting ? '删除中…' : '逻辑删除帖子' }}
         </button>

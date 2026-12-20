@@ -137,7 +137,7 @@ async function onRetry(job: BackgroundJob): Promise<void> {
   try {
     const result = await retryTask(job.id)
     applyJobUpdate(result.job)
-    toast.success('作业已重新排队', { description: '可在列表中查看最新状态。' })
+    toast.success('作业已重新排队')
   } catch (error) {
     toast.error(errorMessage(error))
   } finally {
@@ -171,9 +171,6 @@ async function onCancel(job: BackgroundJob): Promise<void> {
   <div :class="ui.stack">
     <section :class="[ui.card, ui.cardPad]">
       <h2 :class="ui.pageTitle">全局任务</h2>
-      <p :class="ui.pageDesc">
-        定时发布、媒体处理、记忆整理与 AI 动作都由后台作业驱动；失败作业可重试，待执行作业可取消。
-      </p>
     </section>
 
     <DataTable
@@ -259,7 +256,7 @@ async function onCancel(job: BackgroundJob): Promise<void> {
         </div>
       </template>
 
-      <template #empty>没有匹配的后台作业；调整作业类型或状态筛选条件后重试。</template>
+      <template #empty>没有匹配的后台作业</template>
     </DataTable>
 
     <p :class="[ui.muted, 'm-0']">

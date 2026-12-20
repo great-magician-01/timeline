@@ -145,7 +145,6 @@ async function restore(): Promise<void> {
           <AppIcon name="arrow-left" :size="16" /> 返回帖子
         </RouterLink>
         <h1 :class="[ui.pageTitle]">编辑历史</h1>
-        <p :class="[ui.pageDesc]">历史版本与其中的附件对所有有权查看该帖子的人可见。</p>
       </header>
 
       <AlertNote v-if="postError" kind="error">{{ postError }}</AlertNote>
@@ -160,11 +159,7 @@ async function restore(): Promise<void> {
       </template>
 
       <section v-else-if="items.length === 0" :class="[ui.card]">
-        <EmptyState
-          icon="scroll"
-          title="还没有历史版本"
-          description="帖子发布后每次保存都会保留一个版本，恢复历史也会生成新版本。"
-        />
+        <EmptyState icon="scroll" title="还没有历史版本" />
       </section>
 
       <template v-else>
@@ -240,7 +235,6 @@ async function restore(): Promise<void> {
                 <AppIcon name="refresh" :size="15" />
                 恢复此版本
               </button>
-              <p :class="[ui.muted, 'm-0']">恢复会生成新的当前版本，不会删除或覆盖任何历史版本。</p>
             </div>
           </template>
         </section>

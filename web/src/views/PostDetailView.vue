@@ -291,7 +291,6 @@ async function toggleBookmark(): Promise<void> {
   if (!result) return
   if (result.bookmarked) {
     toast.success('已收藏', {
-      description: '可在「我的收藏」查看。',
       key,
       action: { label: '查看', run: () => void router.push('/bookmarks') },
     })
@@ -309,7 +308,7 @@ function onRepostCompleted(payload: RepostDialogResult): void {
   if (payload.kind === 'pure') {
     reposted.value = payload.result.reposted
     repostCount.value = payload.result.repost_count
-    toast.success('已转发到你的主页', { description: '可在个人主页「转发」页签查看。' })
+    toast.success('已转发到你的主页')
     return
   }
   if (payload.kind === 'unrepost') {
@@ -650,8 +649,7 @@ watch(postId, () => void loadPost(), { immediate: true })
               </div>
             </div>
           </template>
-          <div v-else class="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-solid border-border bg-surface-subtle px-3.5 py-3">
-            <p :class="[ui.muted, 'm-0']">登录后可以参与评论与回复。</p>
+          <div v-else class="mt-3 flex flex-wrap items-center justify-end gap-2.5 rounded-md border border-solid border-border bg-surface-subtle px-3.5 py-3">
             <RouterLink
               :class="[ui.button, ui.buttonPrimary, ui.buttonSmall]"
               :to="{ name: 'login', query: { redirect: route.fullPath } }"
@@ -673,7 +671,6 @@ watch(postId, () => void loadPost(), { immediate: true })
             v-else-if="commentsLoaded && commentItems.length === 0"
             icon="message"
             title="还没有评论"
-            description="成为第一个评论的人。"
           />
           <ul v-else class="m-0 list-none p-0">
             <CommentItem

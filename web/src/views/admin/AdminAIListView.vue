@@ -85,10 +85,7 @@ async function setEnabled(ai: AIProfile, enabled: boolean): Promise<void> {
   <div :class="ui.stack">
     <section :class="[ui.card, ui.cardPad]">
       <div class="flex items-start gap-3">
-        <div>
-          <h2 :class="ui.pageTitle">AI 用户</h2>
-          <p :class="ui.pageDesc">AI 使用独立身份与模型配置；停用后不产生新动作，历史内容保留。</p>
-        </div>
+        <h2 :class="ui.pageTitle">AI 用户</h2>
         <RouterLink to="/admin/ai/new" :class="[ui.button, ui.buttonPrimary, ui.buttonSmall, 'ml-auto']">
           <AppIcon name="plus" :size="16" />
           创建 AI

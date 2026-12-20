@@ -6,6 +6,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import AlertNote from '../components/AlertNote.vue'
 import AppIcon from '../components/AppIcon.vue'
 import EmptyState from '../components/EmptyState.vue'
+import InfoTip from '../components/InfoTip.vue'
 import { errorMessage } from '../api/client'
 import { cancelSchedule, deletePost, listMyScheduled, publishPost } from '../api/posts'
 import type { DraftSummary, Visibility } from '../api/types'
@@ -58,7 +59,7 @@ async function cancel(item: DraftSummary): Promise<void> {
   try {
     await cancelSchedule(item.id)
     await reload()
-    toast.success('已取消定时', { description: '帖子已回到草稿，可在草稿列表中继续编辑。' })
+    toast.success('已取消定时', { description: '帖子已回到草稿。' })
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {
@@ -109,14 +110,12 @@ async function removeItem(item: DraftSummary): Promise<void> {
 <template>
   <div :class="[ui.constrain]">
     <div :class="[ui.stack]">
-      <header :class="[ui.pageHead]">
-        <h1 :class="[ui.pageTitle]">定时发布</h1>
-        <p :class="[ui.pageDesc]">到点后由服务端按帖子当前的可见性自动发布。</p>
+      <header :class="ui.pageHead">
+        <div :class="ui.sectionTitleRow">
+          <h1 :class="[ui.pageTitle]">定时发布</h1>
+          <InfoTip text="定时帖在到达发布时间前不对其他用户公开。" />
+        </div>
       </header>
-
-      <AlertNote kind="info">
-        定时帖在到达发布时间前不对其他用户公开；应用重启不会丢失定时任务。
-      </AlertNote>
 
       <div v-if="loading" :class="[ui.card, ui.cardPad]">
         <p :class="[ui.loadingRow]"><span :class="[ui.spinner]" aria-hidden="true"></span> 正在加载定时帖…</p>
@@ -128,11 +127,7 @@ async function removeItem(item: DraftSummary): Promise<void> {
       </template>
 
       <section v-else-if="items.length === 0" :class="[ui.card]">
-        <EmptyState
-          icon="calendar"
-          title="没有待发布的定时帖"
-          description="在发布页面选择「定时发布」后，帖子会出现在这里。"
-        />
+        <EmptyState icon="calendar" title="没有待发布的定时帖" />
       </section>
 
       <template v-else>
@@ -162,7 +157,7 @@ async function removeItem(item: DraftSummary): Promise<void> {
                 定时发布失败：{{ item.publish_error || '原因未知，可重试发布或取消定时。' }}
               </AlertNote>
               <AlertNote v-else-if="item.status === 'paused'" kind="warning" class="mt-2!">
-                定时任务已暂停（可能因服务重启或重试次数耗尽），可立即发布或取消定时。
+                定时任务已暂停，可立即发布或取消定时。
               </AlertNote>
             </div>
 

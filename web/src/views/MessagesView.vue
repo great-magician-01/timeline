@@ -75,7 +75,6 @@ async function removeConversation(item: DMConversation): Promise<void> {
             <AppIcon name="users" :size="15" /> 群聊
           </RouterLink>
         </div>
-        <p :class="[ui.pageDesc]">与其他用户一对一对话。你可以在账号设置中调整谁能给你发私信；多人对话请使用群聊。</p>
       </section>
 
       <p v-if="loading" :class="[ui.card, ui.loadingRow]">
@@ -87,12 +86,7 @@ async function removeConversation(item: DMConversation): Promise<void> {
         <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'self-start']" type="button" @click="reload">重试</button>
       </template>
 
-      <EmptyState
-        v-else-if="loaded && items.length === 0"
-        icon="message"
-        title="还没有私信会话"
-        description="在别人的个人主页点击「发私信」，就能开始对话。"
-      >
+      <EmptyState v-else-if="loaded && items.length === 0" icon="message" title="还没有私信会话">
         <RouterLink :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'mt-3']" to="/search">去找人聊聊</RouterLink>
       </EmptyState>
 

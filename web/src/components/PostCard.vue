@@ -166,7 +166,6 @@ async function toggleBookmark(): Promise<void> {
   emit('bookmark-change', { id: target.value.id, bookmarked: result.bookmarked })
   if (result.bookmarked) {
     toast.success('已收藏', {
-      description: '可在「我的收藏」查看。',
       key,
       action: { label: '查看', run: () => void router.push('/bookmarks') },
     })
@@ -228,7 +227,7 @@ function onRepostCompleted(payload: RepostDialogResult): void {
     repostCount.value = payload.result.repost_count
     const item = buildRepostItem(target.value, payload.result)
     if (item) emit('repost-change', { reposted: true, postId: target.value.id, item })
-    toast.success('已转发到你的主页', { description: '可在个人主页「转发」页签查看。' })
+    toast.success('已转发到你的主页')
     return
   }
   if (payload.kind === 'unrepost') {
@@ -239,7 +238,7 @@ function onRepostCompleted(payload: RepostDialogResult): void {
     return
   }
   emit('post-created', payload.post)
-  toast.success('已发布引用转发', { description: '可在个人主页查看。' })
+  toast.success('已发布引用转发')
 }
 
 /** 更多菜单删除成功：转发卡片删除的是原帖，父列表按卡片自身 id 移除 */

@@ -3,6 +3,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AlertNote from './AlertNote.vue'
 import AppIcon from './AppIcon.vue'
+import InfoTip from './InfoTip.vue'
 import { avatarTint } from '../utils/avatar'
 import {
   AVATAR_MAX_ZOOM,
@@ -384,8 +385,16 @@ onBeforeUnmount(() => {
                 <AppIcon name="image" :size="20" />
               </span>
               <div class="min-w-0 flex-1">
-                <h2 id="avatar-editor-title" :class="ui.dialogTitle">编辑头像</h2>
-                <p class="m-0 mt-0.5 text-[13px] text-ink-3">选择要显示的部分，或缩小整张图片。</p>
+                <div class="flex min-w-0 items-center gap-[6px]">
+                  <h2 id="avatar-editor-title" :class="ui.dialogTitle">编辑头像</h2>
+                  <InfoTip
+                    :text="
+                      mode === 'crop'
+                        ? '圆圈外不显示；拖动选择区域，滚轮、双指或滑块缩放。'
+                        : '整张图片等比缩小并居中，四角均在圆内，空白处保持透明。'
+                    "
+                  />
+                </div>
               </div>
               <button
                 type="button"
@@ -428,13 +437,6 @@ onBeforeUnmount(() => {
                       aria-hidden="true"
                     ></div>
                   </div>
-                  <p class="m-0 text-center text-[12px] text-ink-3">
-                    {{
-                      mode === 'crop'
-                        ? '圆圈外不显示；拖动选择区域，滚轮、双指或滑块缩放。'
-                        : '整张图片等比缩小并居中，四角均在圆内，空白处保持透明。'
-                    }}
-                  </p>
                 </div>
 
                 <aside class="grid content-start gap-3.5">
@@ -506,7 +508,6 @@ onBeforeUnmount(() => {
                         <canvas ref="previewSmall" class="block size-full"></canvas>
                       </div>
                     </div>
-                    <p class="m-0 text-[12px] text-ink-3">按 64 / 40 / 24px 实际尺寸预览。</p>
                   </div>
                 </aside>
               </div>

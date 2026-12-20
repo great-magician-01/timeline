@@ -119,7 +119,6 @@ function detailJson(detail: Record<string, unknown>): string {
   <div :class="ui.stack">
     <section :class="[ui.card, ui.cardPad]">
       <h2 :class="ui.pageTitle">审计日志</h2>
-      <p :class="ui.pageDesc">管理处置、AI 配置变更与全局开关都会记录在这里，用于追溯操作来源。</p>
     </section>
 
     <DataTable
@@ -192,7 +191,7 @@ function detailJson(detail: Record<string, unknown>): string {
         >{{ detailJson(item.detail) }}</pre>
       </template>
 
-      <template #empty>没有匹配的审计记录；调整动作类型或管理员筛选条件后重试。</template>
+      <template #empty>没有匹配的审计记录</template>
     </DataTable>
   </div>
 </template>

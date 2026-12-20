@@ -131,11 +131,6 @@ const emptyTitle = computed(() => {
   return '还没有帖子'
 })
 
-const emptyDescription = computed(() => {
-  if (isSelf.value) return '发布内容后会显示在这里。'
-  return 'TA 发布的内容会显示在这里。'
-})
-
 function removeItem(id: string): void {
   items.value = items.value.filter((item) => item.id !== id)
 }
@@ -479,7 +474,6 @@ async function toggleFollow(): Promise<void> {
           :count="rows.length + (isPostTab ? pinnedPosts.length : 0)"
           empty-icon="home"
           :empty-title="emptyTitle"
-          :empty-description="emptyDescription"
           @load-more="loadMore"
           @retry="reloadList"
         >

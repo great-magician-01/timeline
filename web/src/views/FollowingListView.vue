@@ -33,7 +33,6 @@ watch(username, () => {
     <div :class="[ui.stack]">
       <section :class="[ui.card, ui.cardPad]">
         <h1 :class="[ui.pageHead, ui.pageTitle]">@{{ username }} 关注的人</h1>
-        <p :class="[ui.pageDesc]">这里只显示已经生效的关注关系。</p>
       </section>
 
       <p v-if="loading" :class="[ui.card, ui.loadingRow]">
@@ -45,12 +44,7 @@ watch(username, () => {
         <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'self-start']" type="button" @click="reload">重试</button>
       </template>
 
-      <EmptyState
-        v-else-if="loaded && items.length === 0"
-        icon="users"
-        title="还没有关注任何人"
-        description="关注感兴趣的作者后，会显示在这里。"
-      >
+      <EmptyState v-else-if="loaded && items.length === 0" icon="users" title="还没有关注任何人">
         <RouterLink :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'mt-3']" to="/search">去搜索用户</RouterLink>
       </EmptyState>
 

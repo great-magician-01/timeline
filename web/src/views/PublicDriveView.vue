@@ -90,8 +90,7 @@ watch(username, () => {
         <div class="flex flex-wrap items-center gap-2">
           <div class="min-w-0">
             <h1 :class="[ui.pageHead, ui.pageTitle]">@{{ username }} 的公开网盘</h1>
-            <p :class="[ui.pageDesc]">这里只展示 TA 设为公开的文件；私密文件与文章引用不会出现在这里。</p>
-          </div>
+            </div>
           <RouterLink
             :class="[ui.button, ui.buttonSecondary, ui.buttonSmall, 'ml-auto']"
             :to="{ name: 'user-profile', params: { username } }"
@@ -154,9 +153,7 @@ watch(username, () => {
       <p v-if="loading" :class="[ui.card, ui.loadingRow]">
         <span :class="ui.spinner" aria-hidden="true"></span> 加载中…
       </p>
-      <EmptyState v-else-if="files.length === 0" icon="folder" title="还没有公开文件">
-        TA 还没有把网盘文件设为公开。
-      </EmptyState>
+      <EmptyState v-else-if="files.length === 0" icon="folder" title="还没有公开文件" />
 
       <section v-else class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <article

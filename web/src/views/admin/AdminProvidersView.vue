@@ -134,7 +134,7 @@ async function onCreate(): Promise<void> {
     resetCreateForm()
     showCreate.value = false
     if (providerMatchesFilters(result.provider)) prepend(result.provider)
-    toast.success('预设已创建', { description: '密钥只提交给后端保存，页面不会回显。' })
+    toast.success('预设已创建')
   } catch (error) {
     const fields = fieldErrors(error)
     if (Object.keys(fields).length > 0) createErrors.value = fields
@@ -260,7 +260,6 @@ function modelPreview(result: ProviderTestResult | null): string {
       <div class="flex items-start gap-3">
         <div>
           <h2 :class="ui.pageTitle">模型接口预设</h2>
-          <p :class="ui.pageDesc">维护 OpenAI 兼容接口地址与密钥；密钥仅以掩码展示，不提供查看明文入口。</p>
         </div>
         <button :class="[ui.button, ui.buttonPrimary, ui.buttonSmall, 'ml-auto']" type="button" @click="showCreate = !showCreate">
           <AppIcon :name="showCreate ? 'chevron-down' : 'plus'" :size="16" />
@@ -302,7 +301,6 @@ function modelPreview(result: ProviderTestResult | null): string {
           label="API Key"
           input-id="provider-api-key"
           :error="createErrors.api_key"
-          hint="仅保存在后端；创建后页面只显示掩码，不会回显明文"
         >
           <input
             id="provider-api-key"
@@ -344,7 +342,6 @@ function modelPreview(result: ProviderTestResult | null): string {
       <div class="flex flex-wrap items-start gap-2">
         <div>
           <h3 class="m-0 text-[14.5px] font-bold">编辑预设：{{ editingProvider.name }}</h3>
-          <p :class="ui.pageDesc">API Key 留空表示不变更既有密钥；保存后页面只显示掩码。</p>
         </div>
         <button
           :class="[ui.button, ui.buttonGhost, ui.buttonSmall, 'ml-auto']"
@@ -540,7 +537,7 @@ function modelPreview(result: ProviderTestResult | null): string {
         </div>
       </template>
 
-      <template #empty>还没有匹配的模型接口预设；调整筛选条件，或先创建一个 OpenAI 兼容预设。</template>
+      <template #empty>还没有匹配的模型接口预设</template>
     </DataTable>
   </div>
 </template>

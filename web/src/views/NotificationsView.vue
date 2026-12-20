@@ -141,8 +141,7 @@ async function markAll(): Promise<void> {
         <div class="flex items-start justify-between gap-3">
           <div>
             <h1 :class="[ui.pageHead, ui.pageTitle]">通知</h1>
-            <p :class="[ui.pageDesc]">点赞、评论、转发、关注与提及都会显示在这里。</p>
-          </div>
+            </div>
           <button :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]" type="button" :disabled="busy" @click="markAll">
             <AppIcon name="check" :size="16" /> 全部已读
           </button>
@@ -194,7 +193,6 @@ async function markAll(): Promise<void> {
         v-else-if="loaded && items.length === 0"
         icon="bell"
         :title="filter === 'unread' ? '没有未读通知' : '暂无通知'"
-        description="有新的点赞、评论或关注时会出现在这里。"
       />
 
       <template v-else>

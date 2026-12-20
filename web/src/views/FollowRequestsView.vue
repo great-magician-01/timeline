@@ -67,7 +67,6 @@ async function resolve(item: FollowRequest, action: 'approve' | 'reject' | 'canc
     <div :class="[ui.stack]">
       <section :class="[ui.card, ui.cardPad]">
         <h1 :class="[ui.pageHead, ui.pageTitle]">关注申请</h1>
-        <p :class="[ui.pageDesc]">开启关注审批后，新的关注需要你批准才会生效；待处理的申请不计入粉丝数。</p>
 
         <div :class="[ui.segment, 'mt-[14px]']" role="group" aria-label="关注申请方向">
           <button
@@ -102,11 +101,6 @@ async function resolve(item: FollowRequest, action: 'approve' | 'reject' | 'canc
         v-else-if="loaded && items.length === 0"
         icon="user-plus"
         :title="direction === 'incoming' ? '没有待处理的关注申请' : '没有已发出的关注申请'"
-        :description="
-          direction === 'incoming'
-            ? '当有人申请关注你时，可以在这里批准或拒绝。'
-            : '向开启审批的账号发起关注后，申请会显示在这里。'
-        "
       />
 
       <template v-else>

@@ -77,9 +77,6 @@ function onPublished(id: string): void {
           {{ editingDraft ? '返回草稿列表' : '返回首页' }}
         </RouterLink>
         <h1 :class="[ui.pageTitle]">{{ title }}</h1>
-        <p :class="[ui.pageDesc]">
-          {{ editingDraft ? '草稿只有你自己可见，发布前不会进入任何时间线。' : '支持富文本与附件；保存草稿后可以稍后继续编辑或定时发布。' }}
-        </p>
       </header>
 
       <p v-if="quoteLoading" :class="[ui.card, ui.loadingRow]">

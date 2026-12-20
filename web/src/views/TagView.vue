@@ -43,13 +43,9 @@ function removeItem(id: string): void {
         :count="items.length"
         empty-icon="hash"
         empty-title="该话题下还没有内容"
-        empty-description="尝试搜索其他关键词，或自己发布一条带该话题的内容。"
         @load-more="loadMore"
         @retry="reload"
       >
-        <template #head>
-          <span class="ml-auto text-[12.5px] text-ink-3">该话题下的公开内容</span>
-        </template>
         <PostCard v-for="post in items" :key="post.id" :post="post" @removed="removeItem" />
       </PostFeed>
     </div>

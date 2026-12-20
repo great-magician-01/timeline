@@ -166,7 +166,7 @@ async function onDelete(attachment: AdminAttachment): Promise<void> {
   items.value = items.value.filter((entry) => entry.id !== attachment.id)
   // 删到当前已加载列表为空但仍有下一页时，继续取下一页，避免「加载更多」入口消失
   if (items.value.length === 0 && hasMore.value) void load(false)
-  toast.success('附件已删除', { description: '文件与记录保留，仅标记失效。' })
+  toast.success('附件已删除')
 }
 </script>
 
@@ -174,7 +174,6 @@ async function onDelete(attachment: AdminAttachment): Promise<void> {
   <div :class="ui.stack">
     <header :class="ui.pageHead">
       <h2 :class="ui.pageTitle">附件管理</h2>
-      <p :class="ui.pageDesc">按上传者、帖子、用途与状态筛查附件；删除为逻辑删除并写入审计日志。</p>
     </header>
 
     <DataTable
@@ -296,7 +295,7 @@ async function onDelete(attachment: AdminAttachment): Promise<void> {
         <span v-else :class="ui.muted">—</span>
       </template>
 
-      <template #empty>没有匹配的附件；尝试调整关键词、上传者、帖子或筛选条件。</template>
+      <template #empty>没有匹配的附件</template>
     </DataTable>
   </div>
 </template>

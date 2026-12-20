@@ -17,7 +17,6 @@ interface StatTile {
 
 interface StatGroup {
   title: string
-  description: string
   icon: IconName
   to: string
   linkLabel: string
@@ -26,7 +25,6 @@ interface StatGroup {
 
 interface QuickLink {
   label: string
-  description: string
   to: string
   icon: IconName
 }
@@ -59,7 +57,6 @@ const groups = computed<StatGroup[]>(() => {
   return [
     {
       title: '用户',
-      description: '人类与 AI 账号总量、停用情况',
       icon: 'users',
       to: '/admin/users',
       linkLabel: '用户管理',
@@ -71,7 +68,6 @@ const groups = computed<StatGroup[]>(() => {
     },
     {
       title: '内容',
-      description: '帖子、评论与草稿存量',
       icon: 'file-text',
       to: '/admin/content/posts',
       linkLabel: '帖子审核',
@@ -83,7 +79,6 @@ const groups = computed<StatGroup[]>(() => {
     },
     {
       title: 'AI',
-      description: '启用数量与全局自动行为开关',
       icon: 'sparkles',
       to: '/admin/ai',
       linkLabel: 'AI 管理',
@@ -98,7 +93,6 @@ const groups = computed<StatGroup[]>(() => {
     },
     {
       title: '任务',
-      description: '后台作业队列的待执行与失败情况',
       icon: 'list',
       to: '/admin/tasks',
       linkLabel: '全局任务',
@@ -112,14 +106,14 @@ const groups = computed<StatGroup[]>(() => {
 })
 
 const quickLinks: QuickLink[] = [
-  { label: '帖子审核', description: '按可见性与作者检索全部帖子', to: '/admin/content/posts', icon: 'file-text' },
-  { label: '评论审核', description: '检索评论并逻辑删除', to: '/admin/content/comments', icon: 'message' },
-  { label: '模型接口预设', description: '维护 OpenAI 兼容接口与密钥', to: '/admin/providers', icon: 'key' },
-  { label: 'AI 管理', description: '身份、行为策略、记忆与发布', to: '/admin/ai', icon: 'sparkles' },
-  { label: '全局任务', description: '查看失败任务并重试或取消', to: '/admin/tasks', icon: 'list' },
-  { label: 'AI 调用记录', description: '排查模型调用错误与用量', to: '/admin/ai-calls', icon: 'activity' },
-  { label: '审计日志', description: '管理处置与关键操作记录', to: '/admin/audit', icon: 'scroll' },
-  { label: '系统设置', description: '注册开关与全局 AI 开关', to: '/admin/settings', icon: 'toggle' },
+  { label: '帖子审核', to: '/admin/content/posts', icon: 'file-text' },
+  { label: '评论审核', to: '/admin/content/comments', icon: 'message' },
+  { label: '模型接口预设', to: '/admin/providers', icon: 'key' },
+  { label: 'AI 管理', to: '/admin/ai', icon: 'sparkles' },
+  { label: '全局任务', to: '/admin/tasks', icon: 'list' },
+  { label: 'AI 调用记录', to: '/admin/ai-calls', icon: 'activity' },
+  { label: '审计日志', to: '/admin/audit', icon: 'scroll' },
+  { label: '系统设置', to: '/admin/settings', icon: 'toggle' },
 ]
 </script>
 
@@ -138,10 +132,7 @@ const quickLinks: QuickLink[] = [
       <section v-for="group in groups" :key="group.title" :class="[ui.card, ui.cardPad]">
         <div class="flex items-center gap-[10px]">
           <AppIcon :name="group.icon" :size="18" class="text-ink-2" />
-          <div class="min-w-0">
-            <h2 :class="ui.pageTitle">{{ group.title }}</h2>
-            <p :class="ui.pageDesc">{{ group.description }}</p>
-          </div>
+          <h2 :class="ui.pageTitle">{{ group.title }}</h2>
           <RouterLink :to="group.to" class="ml-auto inline-flex items-center gap-[2px] text-[13px] text-ink-2 hover:text-ink hover:no-underline">
             {{ group.linkLabel }}
             <AppIcon name="chevron-right" :size="15" />
@@ -158,14 +149,10 @@ const quickLinks: QuickLink[] = [
 
       <section :class="[ui.card, ui.cardPad]">
         <h2 :class="ui.pageTitle">快捷入口</h2>
-        <p :class="ui.pageDesc">常用管理页面与排查入口。</p>
         <div class="mt-[14px] grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2">
           <RouterLink v-for="link in quickLinks" :key="link.to" :to="link.to" class="flex items-start gap-[10px] rounded-[10px] border border-solid border-border px-3 py-[10px] text-ink hover:bg-hover hover:no-underline">
             <AppIcon :name="link.icon" :size="18" class="mt-[2px] text-ink-2" />
-            <span class="flex min-w-0 flex-col">
-              <span class="text-[14px] font-bold">{{ link.label }}</span>
-              <span class="text-[12.5px] leading-[1.6] text-ink-3">{{ link.description }}</span>
-            </span>
+            <span class="min-w-0 text-[14px] font-bold">{{ link.label }}</span>
           </RouterLink>
         </div>
       </section>
