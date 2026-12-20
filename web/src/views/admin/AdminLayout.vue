@@ -57,7 +57,7 @@ function isActive(to: string): boolean {
 </script>
 
 <template>
-  <div :class="ui.stack">
+  <div :class="[ui.constrain, ui.stack]">
     <header :class="ui.pageHead">
       <h1 :class="ui.pageTitle">管理后台</h1>
       <p :class="ui.pageDesc">仅管理员可见；所有管理操作都会由后端再次校验权限。</p>

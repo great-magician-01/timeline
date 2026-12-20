@@ -322,9 +322,11 @@ async function toggleFollow(): Promise<void> {
 
       <template v-else-if="profile">
         <section :class="[ui.card]">
-          <div class="h-36 w-full overflow-hidden rounded-t-[14px] border-b border-solid border-border bg-soft shell-down:h-28">
+          <div
+            v-if="profile.user.banner_url && !bannerFailed"
+            class="h-36 w-full overflow-hidden rounded-t-[14px] border-b border-solid border-border bg-soft shell-down:h-28"
+          >
             <img
-              v-if="profile.user.banner_url && !bannerFailed"
               :src="profile.user.banner_url"
               class="size-full object-cover"
               alt=""
