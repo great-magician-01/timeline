@@ -61,9 +61,6 @@ onUnmounted(() => {
 const user = computed(() => authState.user)
 const isAdmin = computed(() => user.value?.role === 'admin')
 const isAdminRoute = computed(() => route.path.startsWith('/admin'))
-/** 管理后台默认把侧栏收成图标栏，把宽度让给表格；可手动展开 */
-const sideOpen = ref(false)
-
 // 导航与 docs/PAGES_AND_PERMISSIONS.md §3 一致：游客只有时间线、搜索、登录与注册
 const navGroups = computed<NavGroup[]>(() => {
   const browse: NavEntry[] = [{ label: '首页', to: '/', icon: 'home' }]
@@ -156,8 +153,6 @@ const isMineActive = computed(() => {
   return paths.some((path) => route.path.startsWith(path)) || (user.value !== null && route.path.startsWith(`/users/${user.value.username}`))
 })
 
-const rail = computed(() => isAdminRoute.value && !sideOpen.value)
-
 /** 对话页（私信、群聊）：手机端占满可视区，隐藏底部标签栏与悬浮按钮 */
 const isThreadRoute = computed(() => /^\/(messages|groups)\/[^/]+$/.test(route.path))
 
@@ -214,32 +209,24 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKeydown))
 
 const shellClass = computed(() => [
   'mx-auto grid w-full items-start gap-5 px-4 shell-down:block shell-down:max-w-none shell-down:p-0',
-  isAdminRoute.value
-    ? rail.value
-      ? 'max-w-[1760px] grid-cols-[64px_minmax(0,1fr)]'
-      : 'max-w-[1760px] grid-cols-[236px_minmax(0,1fr)]'
-    : 'max-w-[clamp(940px,60vw,1760px)] grid-cols-[236px_minmax(0,1fr)]',
+  'max-w-[clamp(940px,60vw,1760px)] grid-cols-[236px_minmax(0,1fr)]',
 ])
 </script>
 
 <template>
   <div>
-    <!-- 壳宽度：宽屏约 3/5 视口（上限 1760px）；管理后台放开到窗口宽度；移动端由 shell-down 改为单列 -->
+    <!-- 壳宽度：宽屏约 3/5 视口（上限 1760px）；移动端由 shell-down 改为单列 -->
     <div :class="shellClass">
       <aside class="sticky top-0 flex h-screen flex-col pb-3 pt-[14px] shell-down:hidden">
-        <!-- 图标栏宽度只有 64px：品牌标在上、展开按钮在下，避免品牌标被挤扁 -->
-        <div :class="['flex items-center gap-2 px-[10px] py-[6px]', rail && 'flex-col gap-1 px-0']">
+        <div class="flex items-center gap-2 px-[10px] py-[6px]">
           <RouterLink to="/" class="flex min-w-0 items-center gap-[10px] text-ink hover:no-underline" aria-label="时间线首页">
             <BrandMark class="size-[30px] flex-none" />
-            <span v-if="!rail" class="text-[17px] font-extrabold tracking-[0.04em]">时间线</span>
+            <span class="text-[17px] font-extrabold tracking-[0.04em]">时间线</span>
           </RouterLink>
-          <ThemePicker v-if="!rail" class="ml-auto" />
-          <button v-else type="button" :class="ui.iconButton" aria-label="展开导航" @click="sideOpen = true">
-            <AppIcon name="menu" :size="18" />
-          </button>
+          <ThemePicker class="ml-auto" />
         </div>
 
-        <RouterLink v-if="!rail" to="/search" :class="ui.sideSearch">
+        <RouterLink to="/search" :class="ui.sideSearch">
           <AppIcon name="search" :size="16" />
           <span>搜索</span>
           <kbd :class="[ui.kbd, 'ml-auto']">/</kbd>
@@ -250,19 +237,17 @@ const shellClass = computed(() => [
           aria-label="主导航"
         >
           <div v-for="group in navGroups" :key="group.label" class="flex flex-col gap-[2px]">
-            <p v-if="!rail" :class="ui.navLabel">{{ group.label }}</p>
+            <p :class="ui.navLabel">{{ group.label }}</p>
             <RouterLink
               v-for="item in group.items"
               :key="item.to"
               :to="item.to"
               :title="item.label"
-              :class="[ui.navItem, isActive(item.to) && ui.navItemActive, rail && 'justify-center px-0']"
+              :class="[ui.navItem, isActive(item.to) && ui.navItemActive]"
             >
               <AppIcon :name="item.icon" :size="20" />
-              <span v-if="!rail" class="truncate">{{ item.label }}</span>
-              <span
-                v-if="item.badge"
-                :class="[ui.navBadge, rail && 'absolute right-1.5 top-0.5 ml-0 min-w-[16px] px-1 text-[10px] leading-4']"
+              <span class="truncate">{{ item.label }}</span>
+              <span v-if="item.badge" :class="ui.navBadge"
                 >{{ item.badge > 99 ? '99+' : item.badge }}</span
               >
             </RouterLink>
@@ -271,19 +256,18 @@ const shellClass = computed(() => [
 
         <div class="mt-auto pt-3">
           <p v-if="!authState.ready" :class="[ui.muted, 'mx-3 my-0']">载入中…</p>
-          <div v-else-if="user" :class="[ui.account, rail && 'justify-center px-0']">
+          <div v-else-if="user" :class="ui.account">
             <RouterLink
               :to="`/users/${user.username}`"
               class="flex min-w-0 flex-1 items-center gap-[10px] text-ink hover:no-underline"
             >
               <UserAvatar :user="user" size="sm" />
-              <span v-if="!rail" class="flex min-w-0 flex-col leading-[1.35]">
+              <span class="flex min-w-0 flex-col leading-[1.35]">
                 <span class="truncate text-[14px] font-bold">{{ user.nickname || user.username }}</span>
                 <span class="truncate text-[12.5px] text-ink-3">@{{ user.username }}</span>
               </span>
             </RouterLink>
             <RouterLink
-              v-if="!rail"
               to="/settings/profile"
               :class="[ui.iconButton, route.path.startsWith('/settings') && 'bg-surface text-primary shadow-card']"
               title="设置"
@@ -291,9 +275,6 @@ const shellClass = computed(() => [
             >
               <AppIcon name="sliders" :size="18" />
             </RouterLink>
-            <button v-else type="button" :class="ui.iconButton" aria-label="收起导航" @click="sideOpen = false">
-              <AppIcon name="chevron-right" :size="18" />
-            </button>
           </div>
           <div v-else :class="[ui.account, 'hover:bg-transparent']">
             <p :class="[ui.muted, 'm-0 flex-1 text-[12.5px] leading-[1.6]']">
