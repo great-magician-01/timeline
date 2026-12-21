@@ -47,7 +47,21 @@ const TRIGGER_LABELS: Record<string, string> = {
   comment: '收到评论',
   proactive: '主动',
   retry: '重试',
+  group_mention: '群提及',
+  group_schedule: '群定时',
+  external_mcp: '外部 Agent',
 }
+
+const TRIGGER_OPTIONS: { value: string; label: string }[] = [
+  { value: '', label: '全部触发' },
+  { value: 'external_mcp', label: '外部 Agent' },
+  { value: 'manual', label: '手动' },
+  { value: 'schedule', label: '定时' },
+  { value: 'mention', label: '被提及' },
+  { value: 'comment', label: '收到评论' },
+  { value: 'proactive', label: '主动' },
+  { value: 'retry', label: '重试' },
+]
 
 const COLUMNS: TableColumn[] = [
   { key: 'status', label: '状态' },
@@ -67,7 +81,7 @@ const route = useRoute()
 const aiId = computed(() => String(route.params.id ?? ''))
 
 // 筛选条件同步到地址栏（?status=），刷新与回退都能保留
-const { filters, apply, reset, hasActive } = useListQuery({ status: '' })
+const { filters, apply, reset, hasActive } = useListQuery({ status: '', trigger_type: '' })
 
 const {
   items,
@@ -80,7 +94,10 @@ const {
   loadMore,
 } = useCursorList<AITask, TaskFilters>({
   fetch: (params) => listAITasks(aiId.value, params),
-  params: () => ({ status: filters.status || undefined }),
+  params: () => ({
+    status: filters.status || undefined,
+    trigger_type: filters.trigger_type || undefined,
+  }),
 })
 
 const initialLoading = computed(() => !loaded.value && !listError.value)
@@ -205,6 +222,9 @@ async function onCancel(task: AITask): Promise<void> {
         <select v-model="filters.status" :class="[ui.input, ui.filterSelect]" aria-label="任务状态筛选">
           <option v-for="option in STATUS_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
+        <select v-model="filters.trigger_type" :class="[ui.input, ui.filterSelect]" aria-label="任务触发来源筛选">
+          <option v-for="option in TRIGGER_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
+        </select>
         <button
           v-if="hasActive()"
           :class="[ui.button, ui.buttonGhost, ui.buttonSmall]"
@@ -273,7 +293,7 @@ async function onCancel(task: AITask): Promise<void> {
       <template #actions="{ item }">
         <div class="flex flex-wrap gap-[6px]">
           <button
-            v-if="item.status === 'failed'"
+            v-if="item.status === 'failed' && item.trigger_type !== 'external_mcp'"
             :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
             type="button"
             :disabled="busyId === item.id"
@@ -282,7 +302,7 @@ async function onCancel(task: AITask): Promise<void> {
             {{ busyId === item.id ? '提交中…' : '重试' }}
           </button>
           <button
-            v-if="item.status === 'pending'"
+            v-if="item.status === 'pending' && item.trigger_type !== 'external_mcp'"
             :class="[ui.button, ui.buttonDanger, ui.buttonSmall]"
             type="button"
             :disabled="busyId === item.id"
@@ -290,7 +310,11 @@ async function onCancel(task: AITask): Promise<void> {
           >
             {{ busyId === item.id ? '处理中…' : '取消' }}
           </button>
-          <RouterLink :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]" :to="'/admin/ai-calls?task_id=' + item.id">
+          <RouterLink
+            v-if="item.trigger_type !== 'external_mcp'"
+            :class="[ui.button, ui.buttonSecondary, ui.buttonSmall]"
+            :to="'/admin/ai-calls?task_id=' + item.id"
+          >
             调用记录
           </RouterLink>
         </div>

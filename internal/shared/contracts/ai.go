@@ -106,6 +106,8 @@ type Runtime struct {
 	Params   GenerationParams
 	Timeout  time.Duration
 	Behavior BehaviorSettings
+	// AgentMode 是 AI 的运行模式（server / external）。消费者：agent（外部动作门槛、调度过滤、任务入队守卫）。
+	AgentMode string
 }
 
 // Memory 是 ai_memories 的运行时视图；检索函数只返回 status='active' 的记忆。

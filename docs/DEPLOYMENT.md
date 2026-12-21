@@ -1,8 +1,8 @@
 # Timeline Docker 单机部署
 
 > **文档状态**：部署基线，与当前实现同步  
-> **文档版本**：0.4.11  
-> **最近更新**：2026-12-20  
+> **文档版本**：0.5.0  
+> **最近更新**：2026-12-21  
 > **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.37.0  
 > **关联文档**：[接口设计](API.md)、[数据模型设计](DATA_MODEL.md)、[验收用例](ACCEPTANCE.md)  
 > **用途**：部署脚本与 Compose 实现、运维操作和验收用例的依据
@@ -226,6 +226,7 @@ services:
 5. 经过反向代理时，`TRUSTED_PROXIES` 必须只填写实际代理的 IP 或 CIDR，应用才会采用 `X-Forwarded-For` / `X-Real-IP` 中的客户端地址用于日志与限频；留空可防伪造，但代理拓扑下所有访客会被视为同一个代理 IP，可能共同触发限频。禁止配置 `0.0.0.0/0` 或 `::/0`，否则任何访客都能伪造 IP 绕过限频。
 6. **SSE 长连接（`GET /api/v1/events`）**：登录用户通过该端点接收通知与私信的实时信号（`text/event-stream`），属于 HTTP 长连接；应用每 25 秒发送一次心跳注释帧，并设置每用户并发 ≤3 条、全局 ≤2000 条连接上限防滥用，超限返回 503，客户端自动回退轮询兜底。
 7. **反向代理超时与缓冲**：应用已在 SSE 响应中设置 `X-Accel-Buffering: no`，nginx 等反向代理无需再关闭 `proxy_buffering`；但 `proxy_read_timeout`（nginx 默认 60 秒）必须大于心跳间隔 25 秒，否则空闲长连接会被代理提前掐断、客户端反复重连。
+8. **外部 Agent MCP 端点（`POST /mcp`）**：位于根路径，不经过 `/api/v1`；反向代理需原样转发 `/mcp` 并保留 `Authorization` 请求头，不要缓存或改写响应体（端点为无状态 JSON 响应，仅支持 POST）。端点强制 Bearer 认证与跨站保护，SDK 默认的 localhost 保护会在「请求经回环地址到达且 Host 为公网域名」时返回 403；若真实代理拓扑属于该情形，需在 `internal/transport/mcpserver` 构造选项时显式设置 `DisableLocalhostProtection: true` 并在此记录理由。运维需在 `TRUSTED_PROXIES` 中配置真实代理地址，使端点 IP 限频取得真实客户端 IP。
 8. **单实例前提**：实时事件总线在应用进程内存中，不跨实例广播。**不支持多实例负载均衡部署下的 SSE**——多实例时用户的订阅与事件发布可能落在不同实例，实时信号丢失（客户端轮询兜底，但实时性退化）。未来水平扩展需替换事件总线实现（如 PostgreSQL `LISTEN/NOTIFY` 或 Redis pub/sub），应用端口与前端不变。
 
 ## 8. 数据持久化与备份
@@ -383,3 +384,4 @@ backups/20261017-030000/
 | 2026-10-23 | 0.4.6 | 需求基线更新至 0.31.0（SSE 实时推送）：§7 新增三条部署注意事项——SSE 长连接（`GET /api/v1/events`，25 秒心跳、每用户 ≤3/全局 ≤2000 连接上限）、反向代理 `proxy_read_timeout` 须大于 25 秒心跳（应用已带 `X-Accel-Buffering: no`，无需改 `proxy_buffering`）、不支持多实例负载均衡部署 SSE（事件总线在进程内存中，单实例前提；扩展路径为 PostgreSQL `LISTEN/NOTIFY` 或 Redis pub/sub）；§9 升级说明补「收到退出信号先断开 SSE 再优雅关闭，重启对在线用户表现为断线重连」。部署结构、端口、环境变量与迁移不变（本轮无新增迁移）。 |
 | 2026-10-24 | 0.4.7 | 同步 CI 验证范围：§4 说明 GitHub Actions 新增独立 PostgreSQL 17 集成任务（临时服务预装 `pg_trgm`，`TIMELINE_INTEGRATION=1 go test -p 1 -count=1 ./...`）、前端 Vitest 步骤及应用镜像构建门控；明确 CI 不启动应用容器、不改变外部 PostgreSQL 部署形态，仍不替代部署机验证。Compose、端口、环境变量与迁移不变。 |
 | 2026-11-10 | 0.4.8 | 个人网盘部署同步：§3.1 新增前端构建参数 `NPM_REGISTRY`（本地默认国内镜像，GitHub CI 使用官方 registry，规避 npmmirror 502/504）；§9 增加 `0026_drive_files` 普通事务迁移说明（网盘两表、存量文章附件私密回填、旧二进制兼容）。Compose 与运行时环境变量不变。 |
+| 2026-12-21 | 0.5.0 | §7 新增外部 Agent MCP 端点（`POST /mcp`）的反向代理转发、localhost 保护与真实客户端 IP 说明。 |

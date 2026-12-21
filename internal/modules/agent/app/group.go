@@ -41,6 +41,10 @@ func (s *Service) OnGroupMention(ctx context.Context, signal contracts.GroupMent
 	if !rt.Profile.IsEnabled {
 		return nil
 	}
+	if rt.AgentMode == contracts.AgentModeExternal {
+		// 外部 Agent 模式由本地 Agent 驱动，服务端不再投递群聊回复任务（与其余「不适用」分支一致静默跳过）。
+		return nil
+	}
 	// 被 @ 回复属于被动行为：需同时开启 allow_passive_reply 与 allow_group_message。
 	if !domain.ActionAllowedForTrigger(rt.Behavior, domain.TriggerGroupMention, domain.ActionGroupMessage) {
 		return nil

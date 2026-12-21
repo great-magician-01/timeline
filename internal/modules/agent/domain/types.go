@@ -33,6 +33,8 @@ const (
 	TriggerGroupMention = "group_mention"
 	// TriggerGroupSchedule 群聊自主发言的定时触发（独立于主动互动的间隔桶）。
 	TriggerGroupSchedule = "group_schedule"
+	// TriggerExternalMCP 外部 Agent 经 MCP 写回（同步执行、终态落库，永不进入作业队列）。
+	TriggerExternalMCP = "external_mcp"
 )
 
 // AI 可执行动作（与 ai_tasks.action_type 一致）。
@@ -59,6 +61,8 @@ const (
 	RefTask    = "ai_task"
 	RefAI      = "ai"
 	RefGroup   = "group"
+	// RefCredential 外部 Agent 机器凭证（外部动作行的 trigger_ref_type）。
+	RefCredential = "ai_agent_credential"
 )
 
 // 任务失败类型（写入 ai_tasks.error 的前缀）。
@@ -116,7 +120,7 @@ func ValidAction(action string) bool {
 func ValidTrigger(trigger string) bool {
 	switch trigger {
 	case TriggerManual, TriggerSchedule, TriggerMention, TriggerComment, TriggerProactive, TriggerRetry,
-		TriggerGroupMention, TriggerGroupSchedule:
+		TriggerGroupMention, TriggerGroupSchedule, TriggerExternalMCP:
 		return true
 	default:
 		return false

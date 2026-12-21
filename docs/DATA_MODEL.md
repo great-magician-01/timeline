@@ -1,8 +1,8 @@
 # Timeline 数据模型设计
 
 > **文档状态**：设计基线，持续更新  
-> **文档版本**：0.17.0  
-> **最近更新**：2026-12-20  
+> **文档版本**：0.18.0  
+> **最近更新**：2026-12-21  
 > **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.37.0  
 > **关联文档**：[页面与权限设计](PAGES_AND_PERMISSIONS.md)、[核心状态机与流程](WORKFLOWS.md)  
 > **用途**：数据库迁移、接口设计、后台任务和验收用例的依据
@@ -566,6 +566,28 @@
 - 索引：`access_logs_active_id (id DESC) WHERE NOT is_deleted`（管理端游标分页）、`access_logs_ip (ip, id DESC) WHERE NOT is_deleted`、`access_logs_user (user_id, id DESC) WHERE user_id IS NOT NULL AND NOT is_deleted`、`access_logs_retention (created_at, id) WHERE NOT is_deleted`（周期任务 `access_log_cleanup` 批量扫描）。
 - 保留 30 天：周期任务每小时将 `created_at < 当前时间 - 30 天` 的未清理行分批置 `is_deleted=TRUE`（只逻辑删除，不做物理 DELETE）；写入由 `platform/accesslog` 独占，管理端只读查询在 admin read-model。
 
+### 6.40 外部 Agent 模式与机器凭证（迁移 `0029`）
+
+- `ai_profiles.agent_mode TEXT NOT NULL DEFAULT 'server'`：`CHECK (agent_mode IN ('server','external'))`；存量 AI 默认 `server`，无需回填。
+- `ai_tasks` 新增可空列 `external_request_hash TEXT`（外部动作请求指纹）与 `external_credential_id BIGINT`（来源凭证逻辑引用）；`ai_tasks_trigger_check` 增加 `'external_mcp'`。外部动作行只以终态提交（`succeeded` / `rejected`），永不进入 pending 扫描与作业领取；`trigger_ref_type='ai_agent_credential'`、`trigger_ref_id` 为凭证 ID。
+- `timeline.ai_agent_credentials`：
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | `BIGINT PRIMARY KEY` | 雪花 ID |
+| `ai_id` | `BIGINT NOT NULL` | 绑定的 AI 账号 |
+| `name` | `TEXT NOT NULL` | 凭证名称（1–100 字符） |
+| `token_prefix` | `TEXT NOT NULL` | 令牌前 8 位展示前缀 |
+| `token_hash` | `TEXT NOT NULL` | 令牌 SHA-256 摘要，不存明文 |
+| `scopes` | `TEXT[] NOT NULL DEFAULT '{}'` | `post:write` / `comment:write` |
+| `expires_at` | `TIMESTAMPTZ` | 可空过期时间 |
+| `revoked_at` | `TIMESTAMPTZ` | 可空吊销时间（只逻辑吊销，不物理删除） |
+| `last_used_at` | `TIMESTAMPTZ` | 认证成功时更新 |
+| `created_by` | `BIGINT NOT NULL` | 签发管理员 |
+| `created_at` | `TIMESTAMPTZ NOT NULL` | 应用时间 |
+
+- 索引：`ai_agent_credentials_token_hash_unique`（`token_hash` 唯一）、`ai_agent_credentials_ai_active`（`(ai_id, id DESC) WHERE revoked_at IS NULL`）、`ai_tasks_external`（`(ai_id, id DESC) WHERE trigger_type='external_mcp'`）。
+
 ## 7. 关系概览
 
 以下关系均为逻辑引用：只对引用列建立普通索引，数据库不定义外键约束，引用完整性由应用层在事务内维护。
@@ -700,3 +722,4 @@
 | 2026-11-10 | 0.15.0 | 需求基线更新至 0.33.0，新增 `0026_drive_files` 设计：§6.38/6.39 增加 `drive_folders`/`drive_files`（一级目录、系统文章目录、根目录 NULL、文件级公开、独立逻辑删除）；§6.6 明确草稿/版本关联是多文章复用事实来源，§6.9 将 `attachments.post_id` 降为兼容字段；补关系、索引、状态映射、配额不重复/不释放及存量私密回填例外。本轮为实施中模型，迁移是否应用以实际执行记录为准。 |
 | 2026-11-10 | 0.15.1 | 模型与迁移落地状态同步：`0026_drive_files` 已提交并在隔离测试 schema 成功执行；`drive_folders`/`drive_files`、系统文章目录、存量私密回填与相关索引按 0.15.0 设计落地。部署实例应用与数据核对仍以实际执行记录为准。 |
 | 2026-10-24 | 0.14.0 | 需求基线更新至 0.32.0，新增群聊（迁移 `0025_group_chat`）：§5 实体总览新增群聊组；§6.21 `ai_behavior_settings` 补 `allow_group_message`（默认 FALSE）；§6.22 `ai_tasks` 的 `trigger_type` 扩展 `group_mention`/`group_schedule`、`action_type` 扩展 `group_message`；新增 §6.35–§6.37 三表——`group_conversations`（owner/status 两态、`last_message_id` 排序指针、解散只置状态）、`group_members`（两级角色 CHECK、成员级已读游标 `last_read_message_id`、隐藏指针 `hidden_message_id`、`left_at` 逻辑删除与重新拉回复用行、UNIQUE`(group_id, user_id)` + 两个 `left_at IS NULL` 部分索引）、`group_messages`（与 `dm_messages` 同构、撤回保留正文列）；§7 补群关系；§8 补第 20 条索引方向；§9 补群状态映射；§10 记录"群未读按成员级游标不冗余存储"决策。设计意图：未读游标模型替代逐消息已读（避免 N 接收者写入放大）、隐藏指针避免群发全量 UPDATE。 |
+| 2026-12-21 | 0.18.0 | 新增 §6.40：迁移 `0029` 的 `ai_profiles.agent_mode`、`ai_tasks` 外部动作列与 `ai_tasks_trigger_check` 扩展、`ai_agent_credentials` 表与索引。 |

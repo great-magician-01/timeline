@@ -51,6 +51,9 @@ type Task struct {
 	StartedAt       *time.Time
 	FinishedAt      *time.Time
 	CreatedAt       time.Time
+	// ExternalRequestHash / ExternalCredentialID 只对外部 Agent 动作行有值。
+	ExternalRequestHash  string
+	ExternalCredentialID *int64
 }
 
 // TaskInsert 描述一条待执行任务。
@@ -167,7 +170,8 @@ type MemoryRef struct {
 const taskColumns = `id, ai_id, trigger_type, COALESCE(trigger_ref_type, ''), trigger_ref_id,
 	action_type, status, decision_summary, COALESCE(target_type, ''), target_id,
 	COALESCE(result_ref_type, ''), result_ref_id, provider_id, model, error,
-	attempts, idempotency_key, scheduled_at, started_at, finished_at, created_at`
+	attempts, idempotency_key, scheduled_at, started_at, finished_at, created_at,
+	COALESCE(external_request_hash, ''), external_credential_id`
 
 func scanTask(row scanner) (Task, error) {
 	var task Task
@@ -175,7 +179,7 @@ func scanTask(row scanner) (Task, error) {
 		&task.ActionType, &task.Status, &task.DecisionSummary, &task.TargetType, &task.TargetID,
 		&task.ResultRefType, &task.ResultRefID, &task.ProviderID, &task.Model, &task.Error,
 		&task.Attempts, &task.IdempotencyKey, &task.ScheduledAt, &task.StartedAt, &task.FinishedAt,
-		&task.CreatedAt)
+		&task.CreatedAt, &task.ExternalRequestHash, &task.ExternalCredentialID)
 	return task, err
 }
 
@@ -195,6 +199,51 @@ func (r *Repo) InsertTask(ctx context.Context, in TaskInsert) (bool, error) {
 	return tag.RowsAffected() > 0, nil
 }
 
+// ExternalTaskInsert 描述一次外部 Agent 动作的幂等占位行。
+// Status 固定为 running：占位与终态写回在同一事务内，提交前必为 succeeded 或 rejected。
+type ExternalTaskInsert struct {
+	ID             int64
+	AIID           int64
+	TriggerRefType string
+	TriggerRefID   *int64
+	ActionType     string
+	TargetType     string
+	TargetID       *int64
+	IdempotencyKey string
+	RequestHash    string
+	CredentialID   int64
+	StartedAt      time.Time
+	CreatedAt      time.Time
+}
+
+// InsertExternalTask 插入外部动作占位行；幂等键冲突时返回 inserted=false
+// （调用方随后加锁重读已存在行并比对请求指纹）。
+func (r *Repo) InsertExternalTask(ctx context.Context, in ExternalTaskInsert) (bool, error) {
+	tag, err := r.ex(ctx).Exec(ctx, `
+		INSERT INTO ai_tasks (
+			id, ai_id, trigger_type, trigger_ref_type, trigger_ref_id,
+			action_type, status, decision_summary, target_type, target_id,
+			idempotency_key, external_request_hash, external_credential_id, started_at, created_at
+		) VALUES ($1, $2, 'external_mcp', $3, $4, $5, 'running', '', $6, $7, $8, $9, $10, $11, $11)
+		ON CONFLICT (idempotency_key) DO NOTHING`,
+		in.ID, in.AIID, nullString(in.TriggerRefType), in.TriggerRefID, in.ActionType,
+		nullString(in.TargetType), in.TargetID, in.IdempotencyKey, in.RequestHash, in.CredentialID, in.StartedAt)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// GetTaskByIdempotencyKeyForUpdate 按幂等键加锁读取任务，供外部动作重放与冲突判定使用。
+func (r *Repo) GetTaskByIdempotencyKeyForUpdate(ctx context.Context, key string) (Task, error) {
+	task, err := scanTask(r.ex(ctx).QueryRow(ctx, `
+		SELECT `+taskColumns+` FROM ai_tasks WHERE idempotency_key = $1 FOR UPDATE`, key))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Task{}, apperr.NotFound("AI 任务不存在")
+	}
+	return task, err
+}
+
 // GetTask 读取任务；不存在返回领域 NotFound。
 func (r *Repo) GetTask(ctx context.Context, taskID int64) (Task, error) {
 	task, err := scanTask(r.ex(ctx).QueryRow(ctx, `SELECT `+taskColumns+` FROM ai_tasks WHERE id = $1`, taskID))
@@ -211,7 +260,7 @@ func (r *Repo) ClaimTask(ctx context.Context, taskID int64, now time.Time, lease
 	task, err := scanTask(r.ex(ctx).QueryRow(ctx, `
 		UPDATE ai_tasks
 		SET status = 'running', started_at = $2, attempts = attempts + 1
-		WHERE id = $1 AND (
+		WHERE id = $1 AND trigger_type <> 'external_mcp' AND (
 			status IN ('pending', 'failed')
 			OR (status = 'running' AND started_at < $3)
 		)
@@ -308,7 +357,7 @@ func (r *Repo) ListPendingTasks(ctx context.Context, limit int) ([]Task, error) 
 		limit = 50
 	}
 	rows, err := r.ex(ctx).Query(ctx, `
-		SELECT `+taskColumns+` FROM ai_tasks WHERE status = 'pending' ORDER BY id LIMIT $1`, limit)
+		SELECT `+taskColumns+` FROM ai_tasks WHERE status = 'pending' AND trigger_type <> 'external_mcp' ORDER BY id LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
 	}

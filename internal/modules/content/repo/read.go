@@ -85,6 +85,49 @@ func (r *Repo) ListCandidatePosts(ctx context.Context, query CandidatePostsQuery
 	return items, rows.Err()
 }
 
+// CandidateScopeQuery 是单帖候选范围判定条件（作者集合与标签已由 app 解析）。
+type CandidateScopeQuery struct {
+	UseAuthorFilter bool
+	AuthorIDs       []int64
+	Tags            []string
+}
+
+// PostInCandidateScope 判断单个帖子是否满足候选范围谓词：公开、已发布，可选按作者集合与标签过滤。
+// 与 ListCandidatePosts 共用同一组条件；不包含「排除本人」，由调用方决定本人帖子的处理。
+func (r *Repo) PostInCandidateScope(ctx context.Context, query CandidateScopeQuery, postID int64) (bool, error) {
+	if postID <= 0 {
+		return false, nil
+	}
+	args := []any{postID}
+	addArg := func(value any) string {
+		args = append(args, value)
+		return "$" + itoa(len(args))
+	}
+	where := []string{
+		"p.id = $1",
+		"p.status = 'published'",
+		"p.visibility = 'public'",
+	}
+	if query.UseAuthorFilter {
+		if len(query.AuthorIDs) == 0 {
+			return false, nil
+		}
+		where = append(where, "p.author_id = ANY("+addArg(query.AuthorIDs)+"::bigint[])")
+	}
+	if len(query.Tags) > 0 {
+		where = append(where, `p.id IN (
+			SELECT pt.post_id FROM post_tags pt
+			JOIN tags t ON t.id = pt.tag_id
+			WHERE pt.is_active AND t.name = ANY(`+addArg(query.Tags)+`))`)
+	}
+	var matched bool
+	if err := r.ex(ctx).QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM posts p WHERE `+strings.Join(where, " AND ")+`)`, args...).Scan(&matched); err != nil {
+		return false, err
+	}
+	return matched, nil
+}
+
 // truncateRunes 按字符截断，避免破坏多字节字符。
 func truncateRunes(value string, limit int) string {
 	runes := []rune(value)

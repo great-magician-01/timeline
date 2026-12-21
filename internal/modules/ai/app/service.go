@@ -200,6 +200,7 @@ type ModelResponse struct {
 type AIListItem struct {
 	User         model.UserBrief
 	IsEnabled    bool
+	AgentMode    string
 	ProviderID   *int64
 	ProviderName string
 	Model        string
@@ -224,6 +225,7 @@ type MemoryCounts struct {
 type AIDetail struct {
 	User         model.UserBrief
 	Bio          string
+	AgentMode    string
 	Profile      domain.Profile
 	Model        domain.ModelSettings
 	Behavior     domain.BehaviorSettings

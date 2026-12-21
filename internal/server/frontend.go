@@ -56,7 +56,8 @@ func (s *Server) handleUnknownAPI(c *gin.Context) {
 
 func isAPIRequest(p string) bool {
 	cleaned := strings.TrimPrefix(path.Clean("/"+p), "/")
-	return cleaned == "api" || strings.HasPrefix(cleaned, "api/")
+	return cleaned == "api" || strings.HasPrefix(cleaned, "api/") ||
+		cleaned == "mcp" || strings.HasPrefix(cleaned, "mcp/")
 }
 
 func notFoundAPI(c *gin.Context) {

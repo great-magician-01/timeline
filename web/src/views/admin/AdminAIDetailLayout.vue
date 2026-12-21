@@ -58,6 +58,7 @@ const tabs = computed(() => [
   { label: '记忆', to: `/admin/ai/${aiId.value}/memory` },
   { label: '生成与发布', to: `/admin/ai/${aiId.value}/publish` },
   { label: '任务', to: `/admin/ai/${aiId.value}/tasks` },
+  { label: '外部 Agent', to: `/admin/ai/${aiId.value}/agent` },
 ])
 
 const isEnabled = computed(() => ai.value?.profile.is_enabled === true)
