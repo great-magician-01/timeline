@@ -11,6 +11,27 @@ import (
 	"github.com/great-magician-01/timeline/internal/testkit"
 )
 
+// ensureGlobalAIEnabled 确保共享测试 schema 的全局 AI 开关处于开启状态，并在测试结束时恢复原状态。
+// 集成用例共享同一个测试库，全局开关的初始值可能是默认关闭或被其他用例留在关闭状态，
+// 因此外部 Agent 用例不能假设它已开启，也不应把开关状态泄漏给后续用例。
+func ensureGlobalAIEnabled(t *testing.T, admin *testkit.Client) {
+	t.Helper()
+	status, _, settings, raw := admin.Call(http.MethodGet, "/api/v1/admin/settings", false, nil)
+	testkit.ExpectStatus(t, status, http.StatusOK, raw)
+	if enabled, _ := settings["ai_global_enabled"].(bool); enabled {
+		return
+	}
+	status, _, payload, raw := admin.Call(http.MethodPost, "/api/v1/admin/ai/global-start", true, nil)
+	testkit.ExpectStatus(t, status, http.StatusOK, raw)
+	if enabled, _ := payload["ai_global_enabled"].(bool); !enabled {
+		t.Fatalf("global-start 后全局 AI 开关应为开启: %v", payload)
+	}
+	t.Cleanup(func() {
+		status, _, _, raw := admin.Call(http.MethodPost, "/api/v1/admin/ai/global-stop", true, nil)
+		testkit.ExpectStatus(t, status, http.StatusOK, raw)
+	})
+}
+
 // TestExternalAgentMCPIntegration 覆盖外部 Agent MCP 写回（0029）：创建 external AI 与凭证、
 // 发帖 / 评论 / 回复、幂等重放与冲突、任务留痕、吊销与模式切换后凭证失效。
 // 只在隔离测试 schema 中执行，默认跳过，需 TIMELINE_INTEGRATION=1。
@@ -20,6 +41,7 @@ func TestExternalAgentMCPIntegration(t *testing.T) {
 
 	admin := srv.Client(t)
 	admin.LoginAndSetCSRF(testkit.IntegrationAdminUsername, testkit.IntegrationAdminPassword)
+	ensureGlobalAIEnabled(t, admin)
 	alice := srv.Client(t)
 	alice.RegisterAndLogin("mcp_alice_"+suffix, "mcp-alice-"+suffix+"@example.com")
 
@@ -156,12 +178,12 @@ func TestExternalAgentMCPIntegration(t *testing.T) {
 		t.Fatalf("回复结果缺少 comment_id: %v", replyPayload)
 	}
 
-	// 5. 任务列表应留下 4 条 external_mcp 成功记录（重放与冲突不新增记录）。
+	// 5. 任务列表应留下 3 条 external_mcp 成功记录（1 条发帖 + 1 条评论 + 1 条回复；重放与冲突不新增记录）。
 	status, _, tasksPayload, raw := admin.Call(http.MethodGet, "/api/v1/admin/ai/"+aiID+"/tasks?trigger_type=external_mcp", false, nil)
 	testkit.ExpectStatus(t, status, http.StatusOK, raw)
 	tasks, _ := tasksPayload["items"].([]any)
-	if len(tasks) != 4 {
-		t.Fatalf("外部动作应留下 4 条任务记录，实际 %d: %s", len(tasks), raw)
+	if len(tasks) != 3 {
+		t.Fatalf("外部动作应留下 3 条任务记录，实际 %d: %s", len(tasks), raw)
 	}
 	for _, item := range tasks {
 		entry, _ := item.(map[string]any)
@@ -212,6 +234,7 @@ func TestExternalAgentMCPConcurrencyIntegration(t *testing.T) {
 	suffix := testkit.IntegrationSuffix()
 	admin := srv.Client(t)
 	admin.LoginAndSetCSRF(testkit.IntegrationAdminUsername, testkit.IntegrationAdminPassword)
+	ensureGlobalAIEnabled(t, admin)
 
 	status, _, created, raw := admin.Call(http.MethodPost, "/api/v1/admin/ai", true, map[string]any{
 		"username":   "mcp_conc_" + suffix,
