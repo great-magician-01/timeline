@@ -452,10 +452,14 @@ export interface ProviderTestResult {
   error?: string
 }
 
+/** AI 运行模式：server 服务端 Agent（默认）/ external 本地 Agent 经 MCP 写回 */
+export type AIAgentMode = 'server' | 'external'
+
 /** AI 用户 */
 export interface AIProfile {
   user: UserBrief
   is_enabled: boolean
+  agent_mode: AIAgentMode
   provider_id: string | null
   provider_name: string
   model: string
@@ -471,6 +475,9 @@ export interface GenerationParams {
 }
 
 export interface AIDetail {
+  /** AI ID（与 user.id 相同） */
+  id: string
+  agent_mode: AIAgentMode
   user: UserBrief
   /** 展示用简介，由后端 aiDetailResponse 在顶层返回（internal/ai/profiles.go） */
   bio: string
@@ -557,7 +564,16 @@ export interface AITaskMemoryRef {
 export interface AITask {
   id: string
   ai: UserBrief
-  trigger_type: 'manual' | 'schedule' | 'mention' | 'comment' | 'proactive' | 'retry'
+  trigger_type:
+    | 'manual'
+    | 'schedule'
+    | 'mention'
+    | 'comment'
+    | 'proactive'
+    | 'retry'
+    | 'group_mention'
+    | 'group_schedule'
+    | 'external_mcp'
   action_type: string
   status: AITaskStatus
   decision_summary: string
@@ -573,6 +589,24 @@ export interface AITask {
   finished_at: string | null
   created_at: string
   memories?: AITaskMemoryRef[]
+}
+
+/** 外部 Agent 机器凭证元数据（不含令牌明文） */
+export interface AgentCredential {
+  id: string
+  name: string
+  token_prefix: string
+  scopes: string[]
+  expires_at: string | null
+  revoked_at: string | null
+  last_used_at: string | null
+  created_at: string
+}
+
+/** 签发凭证响应：token 明文只返回这一次 */
+export interface CreatedAgentCredential {
+  credential: AgentCredential
+  token: string
 }
 
 export interface BackgroundJob {

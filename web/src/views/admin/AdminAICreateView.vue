@@ -38,6 +38,7 @@ const form = reactive({
   temperature: 0.8 as number | null,
   top_p: 1 as number | null,
   is_enabled: true,
+  agent_mode: 'server' as 'server' | 'external',
 })
 
 const behavior = reactive({
@@ -123,7 +124,7 @@ function validate(): Record<string, string> {
     next.username = '用户名需 3-32 位，字母开头，只能包含字母、数字与下划线'
   }
   if (!form.nickname.trim()) next.nickname = '请输入昵称'
-  if (!form.provider_id) next.provider_id = '请选择接口预设'
+  if (form.agent_mode === 'server' && !form.provider_id) next.provider_id = '请选择接口预设'
   if (behavior.candidate_scope_type === 'tags' && parseList(behavior.scope_tags).length === 0) {
     next.scope_tags = '选择「按标签」时必须填写至少一个标签'
   }
@@ -182,6 +183,7 @@ async function onSubmit(): Promise<void> {
     generation_params: buildGenerationParams(),
     behavior: behaviorInput,
     is_enabled: form.is_enabled,
+    agent_mode: form.agent_mode,
   }
 
   submitting.value = true
@@ -450,6 +452,27 @@ async function onSubmit(): Promise<void> {
         </AlertNote>
 
         <div :class="ui.form">
+          <FormField
+            v-slot="{ describedBy, invalid }"
+            label="运行模式"
+            input-id="ai-agent-mode"
+            :error="submitErrors.agent_mode"
+            hint="外部 Agent 由本地 Agent 生成并通过 MCP 写回，不要求模型接口预设，也不参与服务端调度"
+          >
+            <select
+              id="ai-agent-mode"
+              v-model="form.agent_mode"
+              :class="[ui.input, invalid && ui.inputError]"
+              name="agent_mode"
+              :aria-describedby="describedBy"
+              :aria-invalid="invalid"
+              :disabled="submitting"
+            >
+              <option value="server">服务端 Agent（server）</option>
+              <option value="external">外部 Agent（external）</option>
+            </select>
+          </FormField>
+
           <FormField
             v-slot="{ describedBy, invalid }"
             label="接口预设"

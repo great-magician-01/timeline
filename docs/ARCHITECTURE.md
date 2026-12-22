@@ -1,8 +1,8 @@
 # Timeline 后端目标架构
 
 > **文档状态**：设计基线，持续更新  
-> **文档版本**：0.7.3  
-> **最近更新**：2026-12-20  
+> **文档版本**：0.8.0  
+> **最近更新**：2026-12-21  
 > **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.37.0  
 > **关联文档**：[`DATA_MODEL.md`](DATA_MODEL.md)、[`WORKFLOWS.md`](WORKFLOWS.md)、[`API.md`](API.md)、[`DEPLOYMENT.md`](DEPLOYMENT.md)  
 > **用途**：后端分层、依赖边界、数据所有权与架构守卫的权威说明；改造过程细节见仓库根目录 `CODE_QUALITY_REFACTOR_PLAN.md`（过程文档，非长期权威）
@@ -126,6 +126,9 @@ cmd/server ──▶ internal/app
 个人网盘仍归 `media`，不新增 `modules/drive`，避免复制上传、存储、配额与衍生文件链路。`drive_folders`/`drive_files` 只由 media repo 读写；content 不直接查询这两张表。文章附件关联的事实来源仍是 content 拥有的 `post_draft_attachments`/`post_version_attachments`，media 通过自身 `ContentPort` 获取批量引用与当前可见性判断；`attachments.post_id` 仅为兼容字段，不得继续作为授权、清理或后台关联筛选依据。文章可见性降级/删除与撤销网盘公开、公开设置与全部引用复核、精确解除单篇关联都在 app 编排的同一外层事务内协作，不跨模块写 SQL。
 
 ## 5. 端口与 contracts
+
+- 外部 Agent MCP 传输（`internal/transport/mcpserver`）：在根路径 `/mcp` 提供 Streamable HTTP（无状态、JSON 响应），组合根经 `mcpserver.Mount` 显式挂载，不进入 `transport/router` 路由表与 Session/CSRF 中间件。该包只依赖 `shared/contracts` 的窄端口（`ExternalActions`、`AgentCredentialAuthenticator`、`AIAgentDirectory`）与 `platform/ratelimit`，不 import 任何 `modules/*`；身份只来自 Bearer 凭证，业务门槛全部在 `agent` 模块的外部动作用例中执行。`/mcp` 前缀在 `internal/server` 的 `isAPIRequest` 中按接口处理，避免落入 SPA 回退。迁移 `0029_external_agent_mcp` 增加 `ai_profiles.agent_mode`、`ai_tasks` 外部动作列与 `ai_agent_credentials` 表。
+
 
 - 消费者在 `modules/<x>/app/port.go` 定义窄接口（如 `content/app` 的 `PostReader`、`social/app` 的 `Notifier`、`auth/app` 的 `UserWriter`）；生产者由组合根传入，不反向 import。
 - 跨模块命令/查询/结果结构放 `shared/contracts`（如 `ActorPostInput`、`CommentInput`、`NotificationInput`、`AuditEntry`、`JobEnqueue`、`SystemSettings`）；跨模块读取端口同样内嵌在发布接口里（如 `SocialService` 内嵌 `RelationReader` 与 `BookmarkReader`，content 经后者读取收藏 refs、social 持有收藏表）。群聊批次（`0025`）新增 `contracts/group.go`：`GroupAITrigger`（group→agent，群消息 @提及 成员 AI，事务提交后调用）、`GroupReader`（agent 侧读取 AI 的有效群成员资格/群快照/活跃群 ID 列表）、`GroupMessageWriter.WriteFromAI`（AI 群发言写入）；行为开关经 `contracts.BehaviorSettings.AllowGroupMessage` 传递；聊天文本公共限制（2000 字/64KiB/2 分钟撤回窗/预览截断）抽为 `internal/shared/chat` 纯函数，dm 与 group domain 共同引用。
@@ -259,3 +262,4 @@ cmd/server ──▶ internal/app
 | 2026-11-10 | 0.7.0 | 需求基线更新至 0.33.0，个人网盘仍归 media：§2/§4 增加 `drive_folders`/`drive_files` 数据所有权；§5 明确 content/media 窄端口、多文章关联鉴权、公开撤销与精确解除事务协作；§7 给出新增 11 条后的目标路由 160 条（待实现核对）；§9/§10 增加实施中的 `0026_drive_files` 与迁移回填边界，不宣称已落地或通过测试。 |
 | 2026-11-10 | 0.7.1 | 个人网盘落地状态同步：§7 路由基线 160 条已由测试核对；§9 迁移范围更新为 `0001`–`0026` 并注明测试 schema 已验证；§10 记录后端、前端、清理/鉴权改造与 `TestDriveIntegration` 已落地，完整 P0 人工验收仍未执行。 |
 | 2026-10-24 | 0.6.0 | 需求基线更新至 0.32.0，新增群聊模块：§2 模块树新增 `modules/group`（四层，正常特例非 realtime 型）、shared 树补 `chat/`（聊天文本公共限制，dm/group 共用）、eventbus 注释补 Kind `group`；§4 数据所有权补 `group_conversations`/`group_members`/`group_messages` 归 group；§5 补 `contracts/group.go` 三端口（`GroupAITrigger`/`GroupReader`/`GroupMessageWriter`）、`BehaviorSettings.AllowGroupMessage` 与 `RealtimePublisher.PublishGroup`（group 发送/撤回/成员变更/解散经 AfterCommit 向全部有效成员发布）；§7 路由基线 149 条（GET 58/POST 91，群聊 16 条）；§9 迁移范围 `0001`–`0025` 并补 `0025_group_chat` 说明；§10 进度同步（十域四层、迁移到 0025）。 |
+| 2026-12-21 | 0.8.0 | §5 新增外部 Agent MCP 传输说明：`internal/transport/mcpserver` 根路径 `/mcp` 挂载、窄端口依赖、迁移 `0029`。 |

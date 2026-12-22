@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/great-magician-01/timeline/internal/modules/agent/domain"
+	"github.com/great-magician-01/timeline/internal/shared/contracts"
 )
 
 // actionGate 在模型返回后、执行动作前重新读取全局开关、AI 启用状态与账号状态：
@@ -19,6 +20,14 @@ func (s *Service) actionGate(ctx context.Context, aiID int64) (taskResult, bool,
 	}
 	if !values.AIGlobalEnabled {
 		return taskResult{Status: domain.TaskStatusCanceled, Decision: "全局 AI 开关已关闭"}, true, nil
+	}
+	// 等待模型期间管理员可能已把该 AI 切为外部 Agent 模式：切出后不再执行任何服务端动作。
+	mode, err := s.deps.AI.AgentMode(ctx, aiID)
+	if err != nil {
+		return taskResult{}, false, err
+	}
+	if mode == contracts.AgentModeExternal {
+		return taskResult{Status: domain.TaskStatusCanceled, Decision: "该 AI 已切换为外部 Agent 模式"}, true, nil
 	}
 	enabled, err := s.deps.AI.ProfileEnabled(ctx, aiID)
 	if err != nil {

@@ -35,6 +35,7 @@ func (s *Service) RuntimeByAI(ctx context.Context, aiID int64) (contracts.Runtim
 		return contracts.Runtime{}, internalError(err, "读取 AI 身份资料失败")
 	}
 	runtime.Profile = profileToContracts(profile)
+	runtime.AgentMode = domain.NormalizeAgentMode(profile.AgentMode)
 
 	modelSettings, err := s.repo.GetModelSettings(ctx, aiID)
 	if errors.Is(err, repo.ErrNotFound) {
@@ -110,6 +111,76 @@ func (s *Service) ProfileEnabled(ctx context.Context, aiID int64) (bool, error) 
 		return false, internalError(err, "读取 AI 启用状态失败")
 	}
 	return enabled, nil
+}
+
+// AgentMode 轻量读取 AI 的 Agent 运行模式；资料行缺失视为 server。
+// 消费者：agent（任务入队守卫、执行前复核）。
+func (s *Service) AgentMode(ctx context.Context, aiID int64) (string, error) {
+	if aiID <= 0 {
+		return domain.AgentModeServer, nil
+	}
+	mode, err := s.repo.GetAgentMode(ctx, aiID)
+	if err != nil {
+		return "", internalError(err, "读取 Agent 模式失败")
+	}
+	return domain.NormalizeAgentMode(mode), nil
+}
+
+// LockAgentState 在当前事务内对 ai_profiles 行加锁并返回模式与启用状态。
+// 消费者：agent（外部动作用例，与模式切换、停用 AI 串行化）。
+func (s *Service) LockAgentState(ctx context.Context, aiID int64) (contracts.AIAgentState, error) {
+	if aiID <= 0 {
+		return contracts.AIAgentState{Mode: domain.AgentModeServer}, nil
+	}
+	mode, enabled, err := s.repo.GetAgentStateForUpdate(ctx, aiID)
+	if err != nil {
+		return contracts.AIAgentState{}, internalError(err, "锁定 AI 状态失败")
+	}
+	return contracts.AIAgentState{AIID: aiID, Mode: domain.NormalizeAgentMode(mode), Enabled: enabled}, nil
+}
+
+// AgentSummary 读取外部 Agent 自检摘要（只读、不含模型密钥）。消费者：transport/mcpserver。
+func (s *Service) AgentSummary(ctx context.Context, aiID int64) (contracts.AIAgentSummary, error) {
+	user, err := s.deps.Users.GetUser(ctx, aiID)
+	if err != nil {
+		if apperr.IsKind(err, apperr.KindNotFound) {
+			return contracts.AIAgentSummary{}, apperr.NotFound("AI 用户不存在")
+		}
+		return contracts.AIAgentSummary{}, internalError(err, "读取 AI 用户失败")
+	}
+	if !user.IsAI {
+		return contracts.AIAgentSummary{}, apperr.NotFound("AI 用户不存在")
+	}
+	profile, err := s.repo.GetProfile(ctx, aiID)
+	if errors.Is(err, repo.ErrNotFound) {
+		profile = domain.Profile{UserID: aiID, TargetLanguage: "zh-CN"}
+	} else if err != nil {
+		return contracts.AIAgentSummary{}, internalError(err, "读取 AI 身份资料失败")
+	}
+	behavior, _, err := s.repo.GetBehavior(ctx, aiID)
+	if errors.Is(err, repo.ErrNotFound) {
+		behavior = domain.DefaultBehaviorSettings()
+	} else if err != nil {
+		return contracts.AIAgentSummary{}, internalError(err, "读取 AI 行为设置失败")
+	}
+	return contracts.AIAgentSummary{
+		AIID:               aiID,
+		Username:           user.Username,
+		Nickname:           user.Nickname,
+		Mode:               domain.NormalizeAgentMode(profile.AgentMode),
+		Enabled:            profile.IsEnabled,
+		AllowOriginalPost:  behavior.AllowOriginalPost,
+		AllowActiveComment: behavior.AllowActiveComment,
+		CandidateScopeType: behavior.CandidateScopeType,
+		MaxReplyDepth:      behavior.MaxReplyDepth,
+		CooldownSeconds:    behavior.CooldownSeconds,
+		DailyLimits: map[string]int{
+			"original_post": behavior.DailyLimit("original_post"),
+			"comment":       behavior.DailyLimit("comment"),
+			"reply":         behavior.DailyLimit("reply"),
+			"total":         behavior.DailyLimit("total"),
+		},
+	}, nil
 }
 
 // WebSearchConfig 读取并解密全局联网搜索配置。消费者：agent。

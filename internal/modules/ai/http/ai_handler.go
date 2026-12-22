@@ -51,6 +51,7 @@ func (h *Handler) ListAIs(c *gin.Context) {
 		items = append(items, aiListItem{
 			User:         view.UserBriefResponseFor(item.User),
 			IsEnabled:    item.IsEnabled,
+			AgentMode:    item.AgentMode,
 			ProviderID:   providerID,
 			ProviderName: item.ProviderName,
 			Model:        item.Model,
@@ -84,6 +85,7 @@ func (h *Handler) CreateAI(c *gin.Context) {
 		GenerationParams json.RawMessage  `json:"generation_params"`
 		Behavior         behaviorInputDTO `json:"behavior"`
 		IsEnabled        *bool            `json:"is_enabled"`
+		AgentMode        string           `json:"agent_mode"`
 	}
 	if !h.decode(c, &in) {
 		return
@@ -102,6 +104,7 @@ func (h *Handler) CreateAI(c *gin.Context) {
 			Taboos:         in.Taboos,
 			SystemPrompt:   in.SystemPrompt,
 		},
+		AgentMode:        in.AgentMode,
 		ProviderID:       in.ProviderID,
 		ModelOverride:    in.ModelOverride,
 		GenerationParams: in.GenerationParams,
@@ -192,6 +195,7 @@ func (h *Handler) UpdateAIModel(c *gin.Context) {
 		ModelOverride         *string         `json:"model_override"`
 		GenerationParams      json.RawMessage `json:"generation_params"`
 		RequestTimeoutSeconds *int            `json:"request_timeout_seconds"`
+		ClearProvider         bool            `json:"clear_provider"`
 	}
 	if !h.decode(c, &in) {
 		return
@@ -201,6 +205,7 @@ func (h *Handler) UpdateAIModel(c *gin.Context) {
 		ModelOverride:         in.ModelOverride,
 		GenerationParams:      in.GenerationParams,
 		RequestTimeoutSeconds: in.RequestTimeoutSeconds,
+		ClearProvider:         in.ClearProvider,
 	})
 	if err != nil {
 		h.writeError(c, err)

@@ -355,6 +355,64 @@ func (s *Service) ListCandidatePosts(
 	return candidates, nil
 }
 
+// PostInCandidateScope 判断单个帖子是否落在 AI 的候选范围内（外部 Agent 评论 / 回复门槛）。
+// 谓词解析与 ListCandidatePosts 保持一致；唯一差异是不排除 AI 本人帖子（本人内容属于自身数据，
+// 「回复自己帖子下的评论」是外部回复最常见的场景）。
+func (s *Service) PostInCandidateScope(
+	ctx context.Context,
+	query contracts.CandidateQuery,
+	postID int64,
+) (bool, error) {
+	if postID <= 0 {
+		return false, nil
+	}
+	if query.ScopeType == "" || query.ScopeType == "none" {
+		return false, nil
+	}
+	repoQuery := repo.CandidateScopeQuery{}
+	switch query.ScopeType {
+	case "followed":
+		if s.deps.Social == nil {
+			return false, nil
+		}
+		following, err := s.deps.Social.FollowingSet(ctx, query.ExcludeAuthorID)
+		if err != nil {
+			return false, s.wrap(err, "读取关注集合失败")
+		}
+		repoQuery.UseAuthorFilter = true
+		repoQuery.AuthorIDs = domain.SortedIDs(following)
+	case "tags":
+		repoQuery.Tags = normalizeScopeTerms(query.ScopeTags)
+		if len(repoQuery.Tags) == 0 {
+			return false, nil
+		}
+	case "authors":
+		if s.deps.Users == nil {
+			return false, nil
+		}
+		briefs, err := s.deps.Users.FindActiveUsersByUsernames(ctx, normalizeScopeTerms(query.ScopeUsernames))
+		if err != nil {
+			return false, s.wrap(err, "解析候选作者失败")
+		}
+		repoQuery.UseAuthorFilter = true
+		for _, brief := range briefs {
+			repoQuery.AuthorIDs = append(repoQuery.AuthorIDs, brief.ID)
+		}
+		if len(repoQuery.AuthorIDs) == 0 {
+			return false, nil
+		}
+	case "global_public":
+		// 全站公开已发布内容：不加作者或标签过滤。
+	default:
+		return false, nil
+	}
+	matched, err := s.repo.PostInCandidateScope(ctx, repoQuery, postID)
+	if err != nil {
+		return false, s.wrap(err, "判定候选范围失败")
+	}
+	return matched, nil
+}
+
 // ListDraftsByAuthor 按作者读取草稿列表（agent AI 草稿管理）。
 func (s *Service) ListDraftsByAuthor(
 	ctx context.Context,
