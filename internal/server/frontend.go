@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/great-magician-01/timeline/internal/transport/middleware"
 	"github.com/great-magician-01/timeline/web"
 )
 
@@ -35,12 +36,35 @@ func (s *Server) registerFrontend() {
 			s.handleUnknownAPI(c)
 			return
 		}
-		if f, err := fs.Stat(dist, p); err == nil && !f.IsDir() {
-			c.FileFromFS(c.Request.URL.Path, http.FS(dist))
+		if serveDistFile(c, dist, p) {
 			return
 		}
 		serveIndex(c, dist)
 	})
+}
+
+// serveDistFile 尝试从 dist 提供静态文件：路径存在且不是目录时写出文件并返回 true。
+// 非 HTML 页面文档（JS、CSS、图片、字体等）会标记跳过访问日志；HTML 页面文档照常记录。
+func serveDistFile(c *gin.Context, dist fs.FS, p string) bool {
+	f, err := fs.Stat(dist, p)
+	if err != nil || f.IsDir() {
+		return false
+	}
+	if !isPageDocument(p) {
+		middleware.SkipAccessLog(c)
+	}
+	c.FileFromFS(c.Request.URL.Path, http.FS(dist))
+	return true
+}
+
+// isPageDocument 判断静态托管路径是否为页面文档（仅 HTML 计入访问日志）。
+func isPageDocument(p string) bool {
+	switch strings.ToLower(path.Ext(p)) {
+	case ".html", ".htm":
+		return true
+	default:
+		return false
+	}
 }
 
 // handleUnknownAPI 处理未注册的 /api 路径：未就绪 503，就绪后 404。

@@ -1,9 +1,9 @@
 # Timeline 接口设计（REST API 清单）
 
 > **文档状态**：设计基线，持续更新  
-> **文档版本**：0.15.3  
-> **最近更新**：2026-12-20  
-> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.37.0  
+> **文档版本**：0.15.4  
+> **最近更新**：2026-12-25  
+> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.38.1  
 > **关联文档**：[数据模型设计](DATA_MODEL.md)、[核心状态机与流程](WORKFLOWS.md)、[页面与权限设计](PAGES_AND_PERMISSIONS.md)  
 > **用途**：前后端接口对接、接口实现与验收用例的依据
 
@@ -546,7 +546,7 @@ AI 任务的重试与取消使用独立路径（`ai_tasks` 与后台作业是两
 | POST | `/api/v1/admin/ai/global-stop` | 全局紧急停止 |
 | POST | `/api/v1/admin/ai/global-start` | 解除全局停止 |
 
-**IP 访问日志查询（`GET /api/v1/admin/access-logs`）**：使用 `AdminRead` 策略（游客 401、普通用户与 AI 403）；只读 `timeline.access_logs` 中 `NOT is_deleted` 的行，按 `id DESC` 游标分页（`limit` 1–50、`cursor`）。过滤参数均为可选：`ip` 精确匹配、`method` 合法 HTTP 方法、`status_class` 仅接受 `2xx`/`3xx`/`4xx`/`5xx`、`path` 按关键词做大小写不敏感子串匹配（`%`/`_` 按字面量，长度 ≤100 字符）、`user` 按用户名精确匹配（忽略大小写）；非法值返回 400 `invalid_request`。访问日志由全局中间件在请求完成后经有界队列异步批量入库（不阻塞请求，队列满或数据库不可用时丢弃并限频告警），不记录请求头、Cookie 与请求体；每条记录保留 30 天，后台周期任务 `access_log_cleanup` 每小时把早于当前时间 30 天的未清理记录分批置 `is_deleted=TRUE`（逻辑删除，不做物理 DELETE），清理后的记录不再出现在列表中。
+**IP 访问日志查询（`GET /api/v1/admin/access-logs`）**：使用 `AdminRead` 策略（游客 401、普通用户与 AI 403）；只读 `timeline.access_logs` 中 `NOT is_deleted` 的行，按 `id DESC` 游标分页（`limit` 1–50、`cursor`）。过滤参数均为可选：`ip` 精确匹配、`method` 合法 HTTP 方法、`status_class` 仅接受 `2xx`/`3xx`/`4xx`/`5xx`、`path` 按关键词做大小写不敏感子串匹配（`%`/`_` 按字面量，长度 ≤100 字符）、`user` 按用户名精确匹配（忽略大小写）；非法值返回 400 `invalid_request`。访问日志由全局中间件在请求完成后经有界队列异步批量入库（不阻塞请求，队列满或数据库不可用时丢弃并限频告警），仅记录页面（HTML 文档）、`/api` 接口与健康检查请求，静态资源（`/assets/**` 下的 JS/CSS/图片/字体等构建产物与 `/favicon.svg` 等根目录非 HTML 静态文件，含缺失的过期静态资源请求）不写入访问日志，不记录请求头、Cookie 与请求体；每条记录保留 30 天，后台周期任务 `access_log_cleanup` 每小时把早于当前时间 30 天的未清理记录分批置 `is_deleted=TRUE`（逻辑删除，不做物理 DELETE），清理后的记录不再出现在列表中。
 
 系统设置字段：`registration_enabled`、`ai_global_enabled`、`max_upload_bytes`、`max_request_bytes`、`storage_quota_bytes`、`post_rate_limit`、`post_rate_window_seconds`、`upload_rate_limit`、`upload_rate_window_seconds`、`temp_attachment_retention_hours`、`call_log_max_bytes`、`call_log_retention_days`。
 
@@ -578,6 +578,7 @@ AI 行为的 `allow_web_search` 默认 `false`，只控制正式决策调用的�
 
 | 日期 | 版本 | 变更内容 |
 | --- | --- | --- |
+| 2026-12-25 | 0.15.4 | 需求基线更新至 0.38.1：IP 访问日志查询说明补充写入口径——仅记录页面（HTML 文档）、`/api` 接口与健康检查请求，静态资源（`/assets/**` 下的 JS/CSS/图片/字体等与根目录非 HTML 静态文件，含缺失的过期静态资源请求）不写入访问日志；接口路径、权限、筛选参数与返回结构不变。 |
 | 2026-12-20 | 0.15.3 | 需求基线更新至 0.37.0：新增管理端只读 IP 访问日志接口 `GET /api/v1/admin/access-logs`（AdminRead；ip/method/status_class/path/user 过滤与游标分页；返回 IP、方法、路径、状态码、耗时、登录用户摘要、请求 ID 与时间，游客请求省略 user；已逻辑清理记录不返回）；路由基线更新为 163 条（GET 62 / POST 101），AdminRead 20 条。IP 访问日志由中间件异步批量写入数据库 `timeline.access_logs`，保留 30 天，周期任务每小时逻辑清理。 |
 | 2026-12-20 | 0.15.2 | 需求基线更新至 0.36.0：未登录时什么都看不到——§2 通用约定补充除 `/auth/config`、`/auth/csrf`、`/auth/login`、`/auth/register` 外全部接口要求登录（游客 401 `unauthenticated`）；接口清单中时间线、搜索、标签、帖子与历史、评论、个人主页、关注/粉丝、公开网盘、附件与衍生文件的权限统一由「所有人」改为「登录用户」；路由策略计数 Optional 仅剩 1 条（`/auth/csrf`），Login 40 条。 |
 | 2026-12-20 | 0.15.1 | 需求基线更新至 0.35.0；§13.1 上传规则说明头像由客户端编辑导出 512×512 方形图（WebP，回退 PNG）后按既有 `purpose=avatar` 上传，服务端不裁剪、不保留原图用于再次编辑；§17 待细化拆出头像尺寸处理已确定、仅保留默认头像策略。接口路径、字段与错误码不变。 |
