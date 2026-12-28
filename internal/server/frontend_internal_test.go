@@ -1,10 +1,14 @@
 package server
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -12,7 +16,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/great-magician-01/timeline/internal/platform/accesslog"
 	"github.com/great-magician-01/timeline/internal/platform/config"
+	"github.com/great-magician-01/timeline/internal/transport/middleware"
 	"github.com/great-magician-01/timeline/web"
 )
 
@@ -192,5 +198,166 @@ func TestBuiltFrontendServesSPAAndAssets(t *testing.T) {
 	}
 	if contentType := resp.Header().Get("Content-Type"); !strings.Contains(contentType, "svg") {
 		t.Fatalf("/favicon.svg Content-Type=%q，期望 svg", contentType)
+	}
+}
+
+// accessLogCaptureSink 记录访问日志中间件投递到独立 IP 访问日志的条目。
+type accessLogCaptureSink struct{ entries []accesslog.Entry }
+
+func (s *accessLogCaptureSink) Write(entry accesslog.Entry) error {
+	s.entries = append(s.entries, entry)
+	return nil
+}
+
+// TestIsPageDocument 校验静态托管中的页面文档判定：仅 HTML 计入访问日志。
+func TestIsPageDocument(t *testing.T) {
+	cases := map[string]bool{
+		"index.html":      true,
+		"pages/about.htm": true,
+		"assets/app.js":   false,
+		"favicon.svg":     false,
+		"assets/app.css":  false,
+	}
+	for p, want := range cases {
+		if got := isPageDocument(p); got != want {
+			t.Errorf("isPageDocument(%q) = %v，期望 %v", p, got, want)
+		}
+	}
+}
+
+// TestServeDistFileSkipsAccessLogForAssets 使用内存 dist 覆盖 serveDistFile：
+// 实际提供的非 HTML 静态文件（含不命中中间件路径规则的 /static/logo.png）跳过访问日志，
+// HTML 页面文档照常记录。
+func TestServeDistFileSkipsAccessLogForAssets(t *testing.T) {
+	dist := fstest.MapFS{
+		"index.html":      &fstest.MapFile{Data: []byte("<html>ok</html>")},
+		"assets/app.js":   &fstest.MapFile{Data: []byte("console.log(1)")},
+		"assets/app.css":  &fstest.MapFile{Data: []byte("body{}")},
+		"static/logo.png": &fstest.MapFile{Data: []byte("png")},
+	}
+	cases := []struct {
+		filePath   string
+		wantType   string
+		wantStatus int
+		wantLogged bool
+	}{
+		{"/assets/app.js", "javascript", http.StatusOK, false},
+		{"/assets/app.css", "text/css", http.StatusOK, false},
+		{"/static/logo.png", "image/png", http.StatusOK, false},
+		// net/http 文件服务会把 /index.html 重定向到 ./（无响应体与 Content-Type）；它属于 HTML 页面文档，仍应记录日志。
+		{"/index.html", "", http.StatusMovedPermanently, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.filePath, func(t *testing.T) {
+			var buf bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&buf, nil))
+			engine := gin.New()
+			engine.Use(middleware.AccessLog(logger, nil))
+			engine.NoRoute(func(c *gin.Context) {
+				p := strings.TrimPrefix(path.Clean("/"+c.Request.URL.Path), "/")
+				if !serveDistFile(c, dist, p) {
+					c.Status(http.StatusNotFound)
+				}
+			})
+
+			recorder := httptest.NewRecorder()
+			engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, tc.filePath, nil))
+			if recorder.Code != tc.wantStatus {
+				t.Fatalf("status=%d，期望 %d", recorder.Code, tc.wantStatus)
+			}
+			if tc.wantType != "" {
+				if got := recorder.Header().Get("Content-Type"); !strings.Contains(got, tc.wantType) {
+					t.Fatalf("Content-Type=%q，期望包含 %q", got, tc.wantType)
+				}
+			}
+			if logged := strings.TrimSpace(buf.String()) != ""; logged != tc.wantLogged {
+				t.Fatalf("logged=%v，期望 %v，日志=%s", logged, tc.wantLogged, buf.String())
+			}
+		})
+	}
+}
+
+// TestBuiltFrontendAccessLogExcludesStaticAssets 覆盖已构建前端的真实静态产物：
+// /assets/*.js|css、/favicon.svg 与缺失的过期 /assets/*.js（回退 index.html）不写访问日志；
+// 页面（/、SPA 路由、带点号标签路由、/index.html）与 /api 接口照常写入应用日志与独立 IP 访问日志。
+func TestBuiltFrontendAccessLogExcludesStaticAssets(t *testing.T) {
+	dist, built := web.Dist()
+	if !built {
+		t.Skip("web/dist 未构建（缺少 index.html），本用例只覆盖已构建分支")
+	}
+	jsPath, cssPath := "", ""
+	_ = fs.WalkDir(dist, "assets", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		switch strings.ToLower(path.Ext(p)) {
+		case ".js":
+			if jsPath == "" {
+				jsPath = "/" + p
+			}
+		case ".css":
+			if cssPath == "" {
+				cssPath = "/" + p
+			}
+		}
+		return nil
+	})
+	if jsPath == "" || cssPath == "" {
+		t.Skipf("web/dist 未包含 JS/CSS 构建产物: js=%q css=%q", jsPath, cssPath)
+	}
+
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, nil))
+	sink := &accessLogCaptureSink{}
+	srv := New(&config.Config{LogLevel: "info"}, logger, stubReadiness{ready: true, migrations: true}, sink)
+	do := func(p string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		resp := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(resp, req)
+		return resp
+	}
+	reset := func() {
+		buf.Reset()
+		sink.entries = nil
+	}
+
+	for _, staticPath := range []string{jsPath, cssPath, "/favicon.svg", "/assets/missing-old.js"} {
+		reset()
+		resp := do(staticPath)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("%s status=%d，期望 200", staticPath, resp.Code)
+		}
+		if strings.TrimSpace(buf.String()) != "" || len(sink.entries) != 0 {
+			t.Fatalf("%s 为静态资源，不应写访问日志: log=%s entries=%#v", staticPath, buf.String(), sink.entries)
+		}
+	}
+
+	loggedPaths := []struct {
+		path       string
+		wantStatus int
+	}{
+		{"/", http.StatusOK},
+		{"/posts/1", http.StatusOK},
+		{"/tags/node.js", http.StatusOK},
+		// /index.html 由文件服务重定向到 ./（301），仍属于页面文档，照常记录。
+		{"/index.html", http.StatusMovedPermanently},
+		{"/api/v1/not-exists", http.StatusNotFound},
+	}
+	for _, tc := range loggedPaths {
+		reset()
+		resp := do(tc.path)
+		if resp.Code != tc.wantStatus {
+			t.Fatalf("%s status=%d，期望 %d", tc.path, resp.Code, tc.wantStatus)
+		}
+		if len(sink.entries) != 1 || sink.entries[0].Path != tc.path {
+			t.Fatalf("%s 应写入 1 条独立 IP 访问日志，实际 %#v", tc.path, sink.entries)
+		}
+		var entry map[string]any
+		if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &entry); err != nil {
+			t.Fatalf("%s 应用访问日志不是合法 JSON: %v body=%s", tc.path, err, buf.String())
+		}
+		if entry["path"] != tc.path || entry["msg"] != "http" {
+			t.Fatalf("%s 应用访问日志内容不符: %#v", tc.path, entry)
+		}
 	}
 }

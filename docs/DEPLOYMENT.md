@@ -1,9 +1,9 @@
 # Timeline Docker 单机部署
 
 > **文档状态**：部署基线，与当前实现同步  
-> **文档版本**：0.5.0  
-> **最近更新**：2026-12-21  
-> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.37.0  
+> **文档版本**：0.5.1  
+> **最近更新**：2026-12-28  
+> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.39.1  
 > **关联文档**：[接口设计](API.md)、[数据模型设计](DATA_MODEL.md)、[验收用例](ACCEPTANCE.md)  
 > **用途**：部署脚本与 Compose 实现、运维操作和验收用例的依据
 
@@ -227,7 +227,7 @@ services:
 6. **SSE 长连接（`GET /api/v1/events`）**：登录用户通过该端点接收通知与私信的实时信号（`text/event-stream`），属于 HTTP 长连接；应用每 25 秒发送一次心跳注释帧，并设置每用户并发 ≤3 条、全局 ≤2000 条连接上限防滥用，超限返回 503，客户端自动回退轮询兜底。
 7. **反向代理超时与缓冲**：应用已在 SSE 响应中设置 `X-Accel-Buffering: no`，nginx 等反向代理无需再关闭 `proxy_buffering`；但 `proxy_read_timeout`（nginx 默认 60 秒）必须大于心跳间隔 25 秒，否则空闲长连接会被代理提前掐断、客户端反复重连。
 8. **外部 Agent MCP 端点（`POST /mcp`）**：位于根路径，不经过 `/api/v1`；反向代理需原样转发 `/mcp` 并保留 `Authorization` 请求头，不要缓存或改写响应体（端点为无状态 JSON 响应，仅支持 POST）。端点强制 Bearer 认证与跨站保护，SDK 默认的 localhost 保护会在「请求经回环地址到达且 Host 为公网域名」时返回 403；若真实代理拓扑属于该情形，需在 `internal/transport/mcpserver` 构造选项时显式设置 `DisableLocalhostProtection: true` 并在此记录理由。运维需在 `TRUSTED_PROXIES` 中配置真实代理地址，使端点 IP 限频取得真实客户端 IP。
-8. **单实例前提**：实时事件总线在应用进程内存中，不跨实例广播。**不支持多实例负载均衡部署下的 SSE**——多实例时用户的订阅与事件发布可能落在不同实例，实时信号丢失（客户端轮询兜底，但实时性退化）。未来水平扩展需替换事件总线实现（如 PostgreSQL `LISTEN/NOTIFY` 或 Redis pub/sub），应用端口与前端不变。
+9. **单实例前提**：实时事件总线在应用进程内存中，不跨实例广播。**不支持多实例负载均衡部署下的 SSE**——多实例时用户的订阅与事件发布可能落在不同实例，实时信号丢失（客户端轮询兜底，但实时性退化）。未来水平扩展需替换事件总线实现（如 PostgreSQL `LISTEN/NOTIFY` 或 Redis pub/sub），应用端口与前端不变。
 
 ## 8. 数据持久化与备份
 
@@ -314,7 +314,7 @@ backups/20261017-030000/
    - `text`（默认）：单行对齐文本，结构为「北京时间毫秒 级别 [模块] 消息 key=value ...」；模块标签包括 `[main]`、`[app]`、`[server]`、`[http]`、`[db]`、`[migrate]`、`[jobs]`、`[auth]`、`[content]`、`[social]`、`[notice]`、`[dm]`、`[media]`、`[ai]`、`[agent]`、`[admin]`；访问日志压缩为 `GET /api/v1/timeline 200 12ms ip=... request_id=...`，错误字段 `err` 固定放行尾。示例：`2026-10-18 18:46:35.456 INFO  [http]    GET /api/v1/timeline 200 12ms ip=10.0.0.5 request_id=9f2c8a1b... user_id=1001`；ERROR 级别日志在记录行之后按行缩进两个空格、原样输出完整多行调用栈（`stack` 不内联，是唯一允许多行的字段）。
    - `json`：每行一个 JSON 对象，字段与 `text` 一致（访问日志保留 `method/path/status/latency_ms` 等结构化字段），适合接入日志采集与检索；ERROR 级别日志新增 `stack` 字符串字段，多行栈在单行 JSON 内以 `\n` 转义输出。
    - 有报错时必须带完整调用栈：`ERROR` 及以上级别由初始化后的 logger 自动附加（调用方已显式传入 `stack` 时原样保留、不重复采集），`WARN`/`INFO` 与访问日志不附加，避免高频日志膨胀。HTTP 请求处理 panic 由 `transport/middleware.Recovery` 恢复并记录 ERROR（`method/path/request_id/ip/panic/stack`，栈为含 goroutine 头的 `debug.Stack()` 完整栈），响应未写出时返回统一 500 JSON `internal_error`、不向客户端泄露 panic 细节，已写出不覆盖；客户端断开（EPIPE/ECONNRESET/`http.ErrAbortHandler`）按 `WARN` 记录摘要、不打印栈、不写响应。后台作业与周期任务 panic 同样记录完整栈。
-2. 独立 IP 访问日志（数据库）：除应用日志中的访问摘要外，每次 HTTP 请求（含静态资源、健康检查与未登录请求）还写入 PostgreSQL 表 `timeline.access_logs`（迁移 `0028`）：`ip`（按 `TRUSTED_PROXIES` 解析真实客户端 IP）、`method`、`path`、`status`、`latency_ms`、`user_id`（未登录为空）、`request_id`、`created_at`（应用时间）；不记录请求头、Cookie 与请求体。写入经进程内有界队列（4096）批量异步落库（满 100 条或每秒冲刷），队列满或数据库不可用时丢弃并限频告警，不阻塞业务请求；优雅关闭时先冲刷缓冲再关闭连接池。**保留 30 天**：后台周期任务 `access_log_cleanup` 每小时运行，把早于当前时间 30 天的未清理记录分批标记 `is_deleted=TRUE`（逻辑删除，不执行物理 DELETE，行保留在表中），管理端「管理后台 → 访问日志」只读展示未清理记录并支持按 IP、方法、状态类、路径关键词与用户名筛选。部署无需新增挂载或 cron；该表随数据库备份。
+2. 独立 IP 访问日志（数据库）：除应用日志中的访问摘要外，每次页面（HTML 文档）、`/api` 接口或健康检查 HTTP 请求（含未登录请求）还写入 PostgreSQL 表 `timeline.access_logs`（迁移 `0028`）；静态资源（`/assets/**` 下的 JS、CSS、图片、字体等构建产物、`/favicon.svg` 等根目录非 HTML 静态文件及缺失的过期静态资源请求）不写应用访问日志摘要，也不写入该表：`ip`（按 `TRUSTED_PROXIES` 解析真实客户端 IP）、`method`、`path`、`status`、`latency_ms`、`user_id`（未登录为空）、`request_id`、`created_at`（应用时间）；不记录请求头、Cookie 与请求体。写入经进程内有界队列（4096）批量异步落库（满 100 条或每秒冲刷），队列满或数据库不可用时丢弃并限频告警，不阻塞业务请求；优雅关闭时先冲刷缓冲再关闭连接池。**保留 30 天**：后台周期任务 `access_log_cleanup` 每小时运行，把早于当前时间 30 天的未清理记录分批标记 `is_deleted=TRUE`（逻辑删除，不执行物理 DELETE，行保留在表中），管理端「管理后台 → 访问日志」只读展示未清理记录并支持按 IP、方法、状态类、路径关键词与用户名筛选。部署无需新增挂载或 cron；该表随数据库备份。
 3. 健康检查：本部署只对 `app` 容器做健康检查（`/healthz`）；数据库连通性通过 `/readyz` 体现，数据库实例自身的可用性监控由实例管理方负责。
 4. 排障入口：管理后台的“全局任务”页面查看失败任务（定时发布、媒体处理、记忆整理、AI 任务）及错误原因。
 5. 附件目录的磁盘占用需要监控；数据库实例侧的磁盘与连接数由该实例管理方监控。
@@ -356,6 +356,8 @@ backups/20261017-030000/
 
 | 日期 | 版本 | 变更内容 |
 | --- | --- | --- |
+| 2026-12-28 | 0.5.1 | 需求基线更新至 0.39.1：§10 日志说明更新访问日志口径——仅记录页面（HTML 文档）、`/api` 接口与健康检查请求，静态资源（`/assets/**` 下的 JS/CSS/图片/字体等构建产物、`/favicon.svg` 等根目录非 HTML 静态文件及缺失的过期静态资源请求）不再写入应用访问日志摘要与数据库 `timeline.access_logs`；未登录请求保持记录；部署结构、环境变量、挂载与周期任务不变。 |
+| 2026-12-21 | 0.5.0 | §7 新增外部 Agent MCP 端点（`POST /mcp`）的反向代理转发、localhost 保护与真实客户端 IP 说明。 |
 | 2026-12-20 | 0.4.11 | 需求基线更新至 0.37.0：IP 访问日志由独立文件改为数据库存储（`timeline.access_logs`，迁移 `0028`），管理后台新增只读「访问日志」页与 `GET /api/v1/admin/access-logs`，后台周期任务 `access_log_cleanup` 每小时逻辑清理超过 30 天的记录（不物理 DELETE，行保留在库中）；§2 目录树/§5 环境变量/§7 备份范围/§10 日志说明撤销 0.4.10 的 `access/yyyyMMdd/access.log` 文件方案，主应用日志保留策略不变；部署无需新增挂载、环境变量或 cron。 |
 | 2026-12-20 | 0.4.10 | 需求基线更新至 0.36.0：① §10 新增独立 IP 访问日志说明（`<LOG_FILE 目录>/access/yyyyMMdd/access.log`，JSON Lines 含 IP/方法/路径/状态/耗时/请求 ID/用户 ID，保留 30 天，启动时与每小时自动清理超过 30 天的日期目录，位于现有 `/data/logs` 挂载内）；§2/§5 环境变量表/§7 备份范围/§10 日志说明同步“主应用日志由部署方清理、IP 访问日志由应用自动清理”；compose 注释同步。② 未登录时什么都看不到（前端仅登录/注册页、业务接口对游客 401），部署无需新增配置或挂载。 |
 | 2026-12-19 | 0.4.9 | 需求基线更新至 0.34.0；§6 初始化改为固定 `admin` 启动自动创建（强随机密码仅首次创建直接输出到控制台、不写日志文件；已存在跳过不重置；被非超管占用不静默提权；旧版首注册超管降级），移除首注册抢注窗口说明；注册关闭不再对空库例外且新注册固定待管理员审核；§8/§9 补充 `0027_registration_review` 迁移与升级回滚说明、固定管理员初始化行为；§10 及 §11 首次部署清单同步（保存首次启动控制台凭据并登录改密、`/auth/config` 不再返回 `bootstrap_required`）。 |
@@ -384,4 +386,3 @@ backups/20261017-030000/
 | 2026-10-23 | 0.4.6 | 需求基线更新至 0.31.0（SSE 实时推送）：§7 新增三条部署注意事项——SSE 长连接（`GET /api/v1/events`，25 秒心跳、每用户 ≤3/全局 ≤2000 连接上限）、反向代理 `proxy_read_timeout` 须大于 25 秒心跳（应用已带 `X-Accel-Buffering: no`，无需改 `proxy_buffering`）、不支持多实例负载均衡部署 SSE（事件总线在进程内存中，单实例前提；扩展路径为 PostgreSQL `LISTEN/NOTIFY` 或 Redis pub/sub）；§9 升级说明补「收到退出信号先断开 SSE 再优雅关闭，重启对在线用户表现为断线重连」。部署结构、端口、环境变量与迁移不变（本轮无新增迁移）。 |
 | 2026-10-24 | 0.4.7 | 同步 CI 验证范围：§4 说明 GitHub Actions 新增独立 PostgreSQL 17 集成任务（临时服务预装 `pg_trgm`，`TIMELINE_INTEGRATION=1 go test -p 1 -count=1 ./...`）、前端 Vitest 步骤及应用镜像构建门控；明确 CI 不启动应用容器、不改变外部 PostgreSQL 部署形态，仍不替代部署机验证。Compose、端口、环境变量与迁移不变。 |
 | 2026-11-10 | 0.4.8 | 个人网盘部署同步：§3.1 新增前端构建参数 `NPM_REGISTRY`（本地默认国内镜像，GitHub CI 使用官方 registry，规避 npmmirror 502/504）；§9 增加 `0026_drive_files` 普通事务迁移说明（网盘两表、存量文章附件私密回填、旧二进制兼容）。Compose 与运行时环境变量不变。 |
-| 2026-12-21 | 0.5.0 | §7 新增外部 Agent MCP 端点（`POST /mcp`）的反向代理转发、localhost 保护与真实客户端 IP 说明。 |

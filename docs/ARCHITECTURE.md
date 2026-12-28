@@ -1,9 +1,9 @@
 # Timeline 后端目标架构
 
 > **文档状态**：设计基线，持续更新  
-> **文档版本**：0.8.0  
-> **最近更新**：2026-12-21  
-> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.37.0  
+> **文档版本**：0.8.1  
+> **最近更新**：2026-12-28  
+> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.39.1  
 > **关联文档**：[`DATA_MODEL.md`](DATA_MODEL.md)、[`WORKFLOWS.md`](WORKFLOWS.md)、[`API.md`](API.md)、[`DEPLOYMENT.md`](DEPLOYMENT.md)  
 > **用途**：后端分层、依赖边界、数据所有权与架构守卫的权威说明；改造过程细节见仓库根目录 `CODE_QUALITY_REFACTOR_PLAN.md`（过程文档，非长期权威）
 
@@ -153,7 +153,7 @@ cmd/server ──▶ internal/app
 - `transport/httpx.Respond` 是唯一 HTTP 映射入口；handler/中间件共用；未知错误 → 500 并记录日志。
 - ERROR 级别日志自动附加完整调用栈：`platform/logging` 在最外层 handler 统一包装（跳过 slog/logging 内部帧，首帧为业务调用点），text 格式在记录行后缩进多行输出、json 格式为带 `\n` 转义的 `stack` 字符串字段；WARN/INFO 与访问日志不附加，调用方显式传入 stack（panic 恢复、作业 panic）时原样保留、不重复采集。HTTP 请求处理 panic 由 `transport/middleware.Recovery`（全局中间件最外层，替换 `gin.Recovery`）用 slog 记录完整栈（`debug.Stack()`，含 goroutine 头）并返回统一 500 `internal_error`，响应已写出不覆盖，客户端断开按 WARN 记录摘要且不打印栈；后台作业/周期任务 panic 同样记录完整栈。
 - 错误码、状态码、JSON 字段保持 `docs/API.md` 契约不变；公开用户 DTO 不含 `is_super_admin`。
-- 独立 IP 访问日志（数据库）：表 `timeline.access_logs` 由 `platform/accesslog` 独占写入与逻辑清理；`internal/app.NewAccessLogStore` 在组合根创建进程唯一实例（`cmd/server` 不直接依赖该平台包），同时注入 bootstrap/full 两个 `server.New`（作为 `middleware.AccessSink`）与周期任务。`transport/middleware.AccessLog` 在请求完成后写应用日志并通过 `Store.Write` 非阻塞入队（`accesslog.Entry`：ip/method/path/status/latency_ms/user_id/request_id/at）；后台协程按「满 100 条或 1 秒」批量 `CopyFrom` 写入，队列（4096）满或数据库不可用时丢弃并计入 `Dropped()`，写入失败限频告警（每分钟最多一条），绝不阻塞请求；`Store.Close` 排空队列并冲刷缓冲，`main` 在关闭连接池之前调用。`internal/app/jobs.go` 注册周期任务 `access_log_cleanup`（每 1 小时，首次在启动 1 小时后运行），调用 `Store.CleanupExpired(ctx, now)` 分批把 `created_at < now-30天` 的未清理行置 `is_deleted=TRUE`（只逻辑删除，不物理 DELETE）。管理端列表只读查询由 `modules/admin/repo`（显式只读跨表例外）完成，`NOT is_deleted` 过滤；本包是 `TestSQLLocation` 的平台表白名单例外（与 audit/settings 同模式）。
+- 独立 IP 访问日志（数据库）：表 `timeline.access_logs` 由 `platform/accesslog` 独占写入与逻辑清理；`internal/app.NewAccessLogStore` 在组合根创建进程唯一实例（`cmd/server` 不直接依赖该平台包），同时注入 bootstrap/full 两个 `server.New`（作为 `middleware.AccessSink`）与周期任务。`transport/middleware.AccessLog` 在请求完成后写应用日志并通过 `Store.Write` 非阻塞入队（`accesslog.Entry`：ip/method/path/status/latency_ms/user_id/request_id/at）；后台协程按「满 100 条或 1 秒」批量 `CopyFrom` 写入，队列（4096）满或数据库不可用时丢弃并计入 `Dropped()`，写入失败限频告警（每分钟最多一条），绝不阻塞请求；`Store.Close` 排空队列并冲刷缓冲，`main` 在关闭连接池之前调用。`internal/app/jobs.go` 注册周期任务 `access_log_cleanup`（每 1 小时，首次在启动 1 小时后运行），调用 `Store.CleanupExpired(ctx, now)` 分批把 `created_at < now-30天` 的未清理行置 `is_deleted=TRUE`（只逻辑删除，不物理 DELETE）。`AccessLog` 仅记录页面（HTML 文档）、`/api` 接口与健康检查请求（`/health`、`/healthz`、`/readyz`）：请求路径命中静态资源规则（`/assets/**`、根目录单段非 HTML 静态文件，含缺失/过期静态资源）或处理方调用 `middleware.SkipAccessLog(c)`（`server/frontend.go` 提供非 HTML 的 dist 静态文件时标记）时，`c.Next()` 后直接返回，既不写应用访问日志摘要也不调用 `Store.Write`。管理端列表只读查询由 `modules/admin/repo`（显式只读跨表例外）完成，`NOT is_deleted` 过滤；本包是 `TestSQLLocation` 的平台表白名单例外（与 audit/settings 同模式）。
 
 **时间**
 
@@ -248,6 +248,8 @@ cmd/server ──▶ internal/app
 
 | 日期 | 版本 | 变更内容 |
 | --- | --- | --- |
+| 2026-12-28 | 0.8.1 | 需求基线更新至 0.39.1：访问日志仅记录页面、`/api` 接口与健康检查——`transport/middleware.AccessLog` 对 `/assets/**` 与根目录非 HTML 静态文件跳过（缺失/过期静态资源同样不记录），`server/frontend.go` 在提供非 HTML 静态文件时调用 `middleware.SkipAccessLog` 标记跳过应用访问日志与独立 IP 访问日志；页面、`/api` 接口、健康检查与未登录请求保持记录；架构结构不变。 |
+| 2026-12-21 | 0.8.0 | §5 新增外部 Agent MCP 传输说明：`internal/transport/mcpserver` 根路径 `/mcp` 挂载、窄端口依赖、迁移 `0029`。 |
 | 2026-12-20 | 0.7.3 | 需求基线更新至 0.37.0：IP 访问日志由文件改为数据库存储——新增 `platform/accesslog`（独占 `timeline.access_logs` 写入、批量 CopyFrom、有界队列、逻辑清理）、`app.NewAccessLogStore` 组合根工厂与周期任务 `access_log_cleanup`（每小时，30 天前记录 `is_deleted=TRUE`，不物理 DELETE）；§6 错误规范日志条目改为数据库方案，§8 规则 4 登记 `platform/accesslog` 白名单；§7 路由基线更新为 163 条（GET 62 / AdminRead 20，新增 `GET /admin/access-logs`）；§9 补 `0028_access_logs`。 |
 | 2026-12-20 | 0.7.2 | 需求基线更新至 0.36.0：§7 路由策略同步未登录门禁——Optional 仅保留 `GET /auth/csrf`，Login 扩为全部业务只读（时间线、搜索、标签、帖子与历史、评论、主页、关注/粉丝、公开网盘、附件与衍生文件），游客仅可访问 `/auth/config`、`/auth/csrf`、`/auth/login`、`/auth/register`；路由基线 162 条与策略计数更新；§6 补充独立 IP 访问日志（`LOG_FILE` 同级 `access/yyyyMMdd/access.log`，JSON Lines，含 IP，保留 30 天，启动时与每小时自动清理过期目录）。 |
 | 2026-10-18 | 0.3.1 | 同步 ERROR 日志调用栈与 panic 恢复：§2 目录结构 `transport/middleware` 补 `Recovery`；§6 错误规范补充 ERROR 日志自动带完整调用栈（text 记录后多行缩进 / json `stack` 字段、首帧为业务调用点、WARN/INFO 与访问日志不附加）、HTTP 请求 panic 由 `transport/middleware.Recovery` 记录完整栈并返回统一 500 `internal_error`（已写出不覆盖、客户端断开按 WARN 无栈）、后台作业/周期任务 panic 记录完整栈；分层、依赖边界与数据所有权不变。 |
@@ -262,4 +264,3 @@ cmd/server ──▶ internal/app
 | 2026-11-10 | 0.7.0 | 需求基线更新至 0.33.0，个人网盘仍归 media：§2/§4 增加 `drive_folders`/`drive_files` 数据所有权；§5 明确 content/media 窄端口、多文章关联鉴权、公开撤销与精确解除事务协作；§7 给出新增 11 条后的目标路由 160 条（待实现核对）；§9/§10 增加实施中的 `0026_drive_files` 与迁移回填边界，不宣称已落地或通过测试。 |
 | 2026-11-10 | 0.7.1 | 个人网盘落地状态同步：§7 路由基线 160 条已由测试核对；§9 迁移范围更新为 `0001`–`0026` 并注明测试 schema 已验证；§10 记录后端、前端、清理/鉴权改造与 `TestDriveIntegration` 已落地，完整 P0 人工验收仍未执行。 |
 | 2026-10-24 | 0.6.0 | 需求基线更新至 0.32.0，新增群聊模块：§2 模块树新增 `modules/group`（四层，正常特例非 realtime 型）、shared 树补 `chat/`（聊天文本公共限制，dm/group 共用）、eventbus 注释补 Kind `group`；§4 数据所有权补 `group_conversations`/`group_members`/`group_messages` 归 group；§5 补 `contracts/group.go` 三端口（`GroupAITrigger`/`GroupReader`/`GroupMessageWriter`）、`BehaviorSettings.AllowGroupMessage` 与 `RealtimePublisher.PublishGroup`（group 发送/撤回/成员变更/解散经 AfterCommit 向全部有效成员发布）；§7 路由基线 149 条（GET 58/POST 91，群聊 16 条）；§9 迁移范围 `0001`–`0025` 并补 `0025_group_chat` 说明；§10 进度同步（十域四层、迁移到 0025）。 |
-| 2026-12-21 | 0.8.0 | §5 新增外部 Agent MCP 传输说明：`internal/transport/mcpserver` 根路径 `/mcp` 挂载、窄端口依赖、迁移 `0029`。 |

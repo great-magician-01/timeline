@@ -73,7 +73,7 @@ docs                   需求、API、数据模型、部署、验收等权威文
 - 全系统固定 `Asia/Shanghai`。业务取时只能使用 `platform/clock`，app 每个事务取一次 `now` 并显式传给 repo；数据库不提供业务时间默认值，业务 SQL 不使用 `now()`、`CURRENT_DATE`、`::date` 或 `interval`。
 - SSE 只发送提示信号，不携带内容载荷。实时事件必须通过 `platform/db.AfterCommit` 在事务提交后发布；回滚、幂等跳过、策略拒绝或接收者无效时不得发布。SSE 传输只放在 `modules/realtime`。
 - 使用项目初始化的 `slog.Logger`，不得记录密钥或敏感请求头。ERROR 日志自动附加调用栈；panic 统一由 `transport/middleware.Recovery` 和 `platform/jobs` 恢复并记录，不向客户端泄露细节，不使用只写 stderr 的 `gin.Recovery`。
-- 独立 IP 访问日志写入 `timeline.access_logs`：由 `platform/accesslog` 独占批量写入与 30 天保留期逻辑清理（`is_deleted=TRUE`，禁止物理 DELETE），`internal/app.NewAccessLogStore` 在组合根创建进程唯一实例并注入 `server.New`；管理端只读列表由 admin read-model 查询。周期任务 `access_log_cleanup` 每小时执行，不要在别处另建写入器或清理协程。
+- 独立 IP 访问日志写入 `timeline.access_logs`：由 `platform/accesslog` 独占批量写入与 30 天保留期逻辑清理（`is_deleted=TRUE`，禁止物理 DELETE），`internal/app.NewAccessLogStore` 在组合根创建进程唯一实例并注入 `server.New`；管理端只读列表由 admin read-model 查询。周期任务 `access_log_cleanup` 每小时执行，不要在别处另建写入器或清理协程。访问日志仅记录页面（HTML 文档）与 `/api` 接口请求，静态资源（`/assets/**` 下的 JS/CSS/图片/字体等构建产物与根目录非 HTML 静态文件，含缺失的过期静态资源请求）不写应用访问日志摘要也不写入 `access_logs`；新增静态资源托管须保持该过滤（命中路径规则或调用 `middleware.SkipAccessLog`）。
 - 未登录什么都看不到：除 `/auth/config`、`/auth/csrf`、`/auth/login`、`/auth/register` 外，新增路由一律使用需登录策略（不得用 `Optional`/`Public` 暴露业务读取）；前端路由守卫默认拒绝，未登录只渲染登录/注册页。
 - 后台任务必须有限重试、可恢复且幂等；AI、媒体或记忆任务失败不得回滚已成功的普通业务操作。
 - 修改结构后运行 `go test ./internal/architecture`，不要绕过守卫复制旧模式。

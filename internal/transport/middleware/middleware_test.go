@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -236,6 +237,97 @@ func TestAccessLogWritesIPEntryToSink(t *testing.T) {
 	}
 	if entry.At.IsZero() || entry.LatencyMS < 0 {
 		t.Fatalf("访问日志时间或耗时无效: %#v", entry)
+	}
+}
+
+// TestAccessLogOnlyLogsPagesAndAPIs 校验访问日志只记录页面与接口：
+// /assets 构建产物、根目录静态文件（含缺失的过期资源）与 /index.html 之外的静态请求
+// 既不写应用日志也不写入数据库 IP 访问日志；页面、SPA 路由与 /api 接口照常记录。
+func TestAccessLogOnlyLogsPagesAndAPIs(t *testing.T) {
+	cases := []struct {
+		name       string
+		target     string
+		wantPath   string
+		wantLogged bool
+	}{
+		{"页面根路径", "/", "/", true},
+		{"页面入口 index.html", "/index.html", "/index.html", true},
+		{"SPA 页面路由", "/posts/1", "/posts/1", true},
+		{"带点号的标签页面", "/tags/node.js", "/tags/node.js", true},
+		{"接口", "/api/v1/me", "/api/v1/me", true},
+		{"带点号的接口路径", "/api/v1/assets/logo.png", "/api/v1/assets/logo.png", true},
+		{"JS 构建产物", "/assets/index-abc.js", "", false},
+		{"CSS 构建产物", "/assets/index-abc.css", "", false},
+		{"带查询串的静态资源", "/assets/index-abc.js?v=1", "", false},
+		{"缺失的过期 JS 资源", "/assets/old-chunk.js", "", false},
+		{"根目录静态图标", "/favicon.svg", "", false},
+		{"根目录 ico 静态文件", "/favicon.ico", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&buf, nil))
+			sink := &captureAccessSink{}
+			engine := gin.New()
+			engine.Use(RequestID(), AccessLog(logger, sink))
+			engine.NoRoute(func(c *gin.Context) { c.Status(http.StatusOK) })
+
+			recorder := httptest.NewRecorder()
+			engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, tc.target, nil))
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("请求应正常到达处理链，status=%d", recorder.Code)
+			}
+
+			if !tc.wantLogged {
+				if strings.TrimSpace(buf.String()) != "" {
+					t.Fatalf("静态资源不应写应用访问日志: %s", buf.String())
+				}
+				if len(sink.entries) != 0 {
+					t.Fatalf("静态资源不应写独立 IP 访问日志: %#v", sink.entries)
+				}
+				return
+			}
+			if len(sink.entries) != 1 || sink.entries[0].Path != tc.wantPath {
+				t.Fatalf("页面/接口应写入 1 条独立 IP 访问日志，实际 %#v", sink.entries)
+			}
+			entry := lastLogEntry(t, &buf)
+			if entry["path"] != tc.wantPath {
+				t.Fatalf("应用访问日志 path=%v want=%s", entry["path"], tc.wantPath)
+			}
+		})
+	}
+}
+
+// TestAccessLogHonorsSkipMarker 校验处理方调用 SkipAccessLog 后请求不写访问日志，
+// 即使路径不命中静态资源规则；未标记的页面仍正常记录，响应状态不受影响。
+func TestAccessLogHonorsSkipMarker(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, nil))
+	sink := &captureAccessSink{}
+	engine := gin.New()
+	engine.Use(RequestID(), AccessLog(logger, sink))
+	engine.GET("/custom/static-file", func(c *gin.Context) {
+		SkipAccessLog(c)
+		c.Status(http.StatusOK)
+	})
+	engine.GET("/custom/page", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/custom/static-file", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("标记跳过访问日志不应影响响应，status=%d", recorder.Code)
+	}
+	if strings.TrimSpace(buf.String()) != "" || len(sink.entries) != 0 {
+		t.Fatalf("调用 SkipAccessLog 后不应写访问日志: buf=%q sink=%#v", buf.String(), sink.entries)
+	}
+
+	recorder = httptest.NewRecorder()
+	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/custom/page", nil))
+	if len(sink.entries) != 1 || sink.entries[0].Path != "/custom/page" {
+		t.Fatalf("未标记页面应写入访问日志: %#v", sink.entries)
+	}
+	if entry := lastLogEntry(t, &buf); entry["path"] != "/custom/page" {
+		t.Fatalf("应用访问日志 path=%v", entry["path"])
 	}
 }
 

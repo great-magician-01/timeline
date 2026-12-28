@@ -1,9 +1,9 @@
 # Timeline 接口设计（REST API 清单）
 
 > **文档状态**：设计基线，持续更新  
-> **文档版本**：0.16.0  
-> **最近更新**：2026-12-21  
-> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.37.0  
+> **文档版本**：0.16.1  
+> **最近更新**：2026-12-28  
+> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.39.1  
 > **关联文档**：[数据模型设计](DATA_MODEL.md)、[核心状态机与流程](WORKFLOWS.md)、[页面与权限设计](PAGES_AND_PERMISSIONS.md)  
 > **用途**：前后端接口对接、接口实现与验收用例的依据
 
@@ -546,7 +546,7 @@ AI 任务的重试与取消使用独立路径（`ai_tasks` 与后台作业是两
 | POST | `/api/v1/admin/ai/global-stop` | 全局紧急停止 |
 | POST | `/api/v1/admin/ai/global-start` | 解除全局停止 |
 
-**IP 访问日志查询（`GET /api/v1/admin/access-logs`）**：使用 `AdminRead` 策略（游客 401、普通用户与 AI 403）；只读 `timeline.access_logs` 中 `NOT is_deleted` 的行，按 `id DESC` 游标分页（`limit` 1–50、`cursor`）。过滤参数均为可选：`ip` 精确匹配、`method` 合法 HTTP 方法、`status_class` 仅接受 `2xx`/`3xx`/`4xx`/`5xx`、`path` 按关键词做大小写不敏感子串匹配（`%`/`_` 按字面量，长度 ≤100 字符）、`user` 按用户名精确匹配（忽略大小写）；非法值返回 400 `invalid_request`。访问日志由全局中间件在请求完成后经有界队列异步批量入库（不阻塞请求，队列满或数据库不可用时丢弃并限频告警），不记录请求头、Cookie 与请求体；每条记录保留 30 天，后台周期任务 `access_log_cleanup` 每小时把早于当前时间 30 天的未清理记录分批置 `is_deleted=TRUE`（逻辑删除，不做物理 DELETE），清理后的记录不再出现在列表中。
+**IP 访问日志查询（`GET /api/v1/admin/access-logs`）**：使用 `AdminRead` 策略（游客 401、普通用户与 AI 403）；只读 `timeline.access_logs` 中 `NOT is_deleted` 的行，按 `id DESC` 游标分页（`limit` 1–50、`cursor`）。过滤参数均为可选：`ip` 精确匹配、`method` 合法 HTTP 方法、`status_class` 仅接受 `2xx`/`3xx`/`4xx`/`5xx`、`path` 按关键词做大小写不敏感子串匹配（`%`/`_` 按字面量，长度 ≤100 字符）、`user` 按用户名精确匹配（忽略大小写）；非法值返回 400 `invalid_request`。访问日志由全局中间件在请求完成后经有界队列异步批量入库（不阻塞请求，队列满或数据库不可用时丢弃并限频告警），仅记录页面（HTML 文档）、`/api` 接口与健康检查请求，静态资源（`/assets/**` 下的 JS/CSS/图片/字体等构建产物与 `/favicon.svg` 等根目录非 HTML 静态文件，含缺失的过期静态资源请求）不写入访问日志，不记录请求头、Cookie 与请求体；每条记录保留 30 天，后台周期任务 `access_log_cleanup` 每小时把早于当前时间 30 天的未清理记录分批置 `is_deleted=TRUE`（逻辑删除，不做物理 DELETE），清理后的记录不再出现在列表中。
 
 系统设置字段：`registration_enabled`、`ai_global_enabled`、`max_upload_bytes`、`max_request_bytes`、`storage_quota_bytes`、`post_rate_limit`、`post_rate_window_seconds`、`upload_rate_limit`、`upload_rate_window_seconds`、`temp_attachment_retention_hours`、`call_log_max_bytes`、`call_log_retention_days`。
 
@@ -623,6 +623,8 @@ AI 运行模式按 AI 单选：`server`（默认，现有服务端 Agent）或 `
 
 | 日期 | 版本 | 变更内容 |
 | --- | --- | --- |
+| 2026-12-28 | 0.16.1 | 需求基线更新至 0.39.1：IP 访问日志查询说明补充写入口径——仅记录页面（HTML 文档）、`/api` 接口与健康检查请求，静态资源（`/assets/**` 下的 JS/CSS/图片/字体等与根目录非 HTML 静态文件，含缺失的过期静态资源请求）不写入访问日志；接口路径、权限、筛选参数与返回结构不变。 |
+| 2026-12-21 | 0.16.0 | 新增外部 Agent 与 MCP 写回（§15.7）：管理端模式切换与凭证签发/列表/吊销接口；`POST /mcp` Streamable HTTP 端点、四个工具契约、鉴权与限频、业务错误码表。 |
 | 2026-12-20 | 0.15.3 | 需求基线更新至 0.37.0：新增管理端只读 IP 访问日志接口 `GET /api/v1/admin/access-logs`（AdminRead；ip/method/status_class/path/user 过滤与游标分页；返回 IP、方法、路径、状态码、耗时、登录用户摘要、请求 ID 与时间，游客请求省略 user；已逻辑清理记录不返回）；路由基线更新为 163 条（GET 62 / POST 101），AdminRead 20 条。IP 访问日志由中间件异步批量写入数据库 `timeline.access_logs`，保留 30 天，周期任务每小时逻辑清理。 |
 | 2026-12-20 | 0.15.2 | 需求基线更新至 0.36.0：未登录时什么都看不到——§2 通用约定补充除 `/auth/config`、`/auth/csrf`、`/auth/login`、`/auth/register` 外全部接口要求登录（游客 401 `unauthenticated`）；接口清单中时间线、搜索、标签、帖子与历史、评论、个人主页、关注/粉丝、公开网盘、附件与衍生文件的权限统一由「所有人」改为「登录用户」；路由策略计数 Optional 仅剩 1 条（`/auth/csrf`），Login 40 条。 |
 | 2026-12-20 | 0.15.1 | 需求基线更新至 0.35.0；§13.1 上传规则说明头像由客户端编辑导出 512×512 方形图（WebP，回退 PNG）后按既有 `purpose=avatar` 上传，服务端不裁剪、不保留原图用于再次编辑；§17 待细化拆出头像尺寸处理已确定、仅保留默认头像策略。接口路径、字段与错误码不变。 |
@@ -656,4 +658,3 @@ AI 运行模式按 AI 单选：`server`（默认，现有服务端 Agent）或 `
 | 2026-11-10 | 0.14.1 | 契约与实现对齐：公开用户文件列表响应补充 `folders` 公开目录摘要（`id` 可为 null 表示根目录、只含有公开有效文件的目录、不含容量）；路由基线 160 条与 `TestDriveIntegration` 已核对。契约其余部分不变。 |
 | 2026-10-27 | 0.13.1 | 系统接口新增 `GET /health`，作为 `/healthz` 的存活检查别名；两者均无需认证、不依赖数据库并返回 `{"status":"ok"}`，既有接口契约不变。 |
 | 2026-10-24 | 0.13.0 | 需求基线更新至 0.32.0，新增群聊接口（新第 11 章，原 11–17 章顺延为 12–18 章，全文小节编号同步）：GET `groups/unread-count`、`GET/POST /groups`、`GET /groups/:id`、`GET /groups/:id/members`（`joinedAt:id` 字符串复合游标）、`GET /groups/:id/messages`（cursor 翻旧 + after_id 增量）；POST `/groups/:id/messages`、`/groups/:id/read`（已读游标幂等，返回 `{"updated":0|1}`）、`/groups/:id/hide`、`/groups/:id/rename`、`/groups/:id/invite`（一次 1–20 人按用户名，幂等拉回）、`/groups/:id/transfer`、`/groups/:id/leave`、`/groups/:id/dissolve`、`/groups/:id/members/:uid/remove`、`/groups/messages/:id/recall`，共 16 条（GET 5 / POST 11，Login/HumanWrite 策略）；§2.8 新增 group/group_member/group_message 对象；§12 SSE 事件表新增 `group` 事件（载荷复用 `conversation_id` 字段携带群 ID，发送/撤回/成员变更/解散后向全部有效成员发布）；§16 限频补群聊条目（发送与建群/拉人共享 60 次/10 分钟，幂等动作不限频）；错误语义：非成员一律 404、角色与资格拒绝 403、校验 400、`group_owner_limit`/`group_member_limit` 409；管理后台无任何群聊接口。 |
-| 2026-12-21 | 0.16.0 | 新增外部 Agent 与 MCP 写回（§15.7）：管理端模式切换与凭证签发/列表/吊销接口；`POST /mcp` Streamable HTTP 端点、四个工具契约、鉴权与限频、业务错误码表。 |
