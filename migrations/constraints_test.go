@@ -52,6 +52,40 @@ func testMigrationSQL(t *testing.T, name string) string {
 	return executable.String()
 }
 
+// Test0029ExternalAgentMCPContract 校验外部 Agent 模式迁移的关键契约：
+//  1. ai_profiles 增加 agent_mode 与取值约束；ai_tasks 触发类型扩展 external_mcp 并新增外部动作列；
+//  2. 新建 ai_agent_credentials 凭证表与唯一/部分索引；
+//  3. 不引入数据库时间函数、外键、物理删除或触发器。
+func Test0029ExternalAgentMCPContract(t *testing.T) {
+	sql := testMigrationSQL(t, "0029_external_agent_mcp.sql")
+	for _, want := range []string{
+		"ALTER TABLE timeline.ai_profiles ADD COLUMN agent_mode TEXT NOT NULL DEFAULT 'server'",
+		"ai_profiles_agent_mode_check CHECK (agent_mode IN ('server', 'external'))",
+		"ALTER TABLE timeline.ai_tasks ADD COLUMN external_request_hash TEXT",
+		"ALTER TABLE timeline.ai_tasks ADD COLUMN external_credential_id BIGINT",
+		"'group_mention', 'group_schedule', 'external_mcp'",
+		"CREATE TABLE timeline.ai_agent_credentials",
+		"token_hash    TEXT NOT NULL",
+		"scopes        TEXT[] NOT NULL DEFAULT '{}'",
+		"CREATE UNIQUE INDEX ai_agent_credentials_token_hash_unique ON timeline.ai_agent_credentials (token_hash)",
+		"CREATE INDEX ai_agent_credentials_ai_active ON timeline.ai_agent_credentials (ai_id, id DESC) WHERE revoked_at IS NULL",
+		"CREATE INDEX ai_tasks_external ON timeline.ai_tasks (ai_id, id DESC) WHERE trigger_type = 'external_mcp'",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("0029 可执行 SQL 缺少 %q", want)
+		}
+	}
+	lower := strings.ToLower(sql)
+	for _, forbidden := range []string{
+		"now()", "current_timestamp", "current_date", "::date", "interval",
+		"references", "foreign key", "delete from", "drop table", "create trigger",
+	} {
+		if strings.Contains(lower, forbidden) {
+			t.Errorf("0029 可执行 SQL 含禁止内容 %q", forbidden)
+		}
+	}
+}
+
 // Test0016ReviewFixesContract 校验审查收尾迁移的关键契约：
 //  1. 头像回填只更新 avatar_attachment_id、以 avatar_url 精确正则为条件、不更新 updated_at；
 //  2. 可执行 SQL 不出现数据库时间函数（业务时间默认值已由 0011 移除，迁移也不得引入）；

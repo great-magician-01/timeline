@@ -1,9 +1,9 @@
 # Timeline 后端目标架构
 
 > **文档状态**：设计基线，持续更新  
-> **文档版本**：0.7.4  
-> **最近更新**：2026-12-25  
-> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.38.1  
+> **文档版本**：0.8.1  
+> **最近更新**：2026-12-28  
+> **需求基线**：[`REQUIREMENTS.md`](REQUIREMENTS.md) 0.39.1  
 > **关联文档**：[`DATA_MODEL.md`](DATA_MODEL.md)、[`WORKFLOWS.md`](WORKFLOWS.md)、[`API.md`](API.md)、[`DEPLOYMENT.md`](DEPLOYMENT.md)  
 > **用途**：后端分层、依赖边界、数据所有权与架构守卫的权威说明；改造过程细节见仓库根目录 `CODE_QUALITY_REFACTOR_PLAN.md`（过程文档，非长期权威）
 
@@ -127,6 +127,9 @@ cmd/server ──▶ internal/app
 
 ## 5. 端口与 contracts
 
+- 外部 Agent MCP 传输（`internal/transport/mcpserver`）：在根路径 `/mcp` 提供 Streamable HTTP（无状态、JSON 响应），组合根经 `mcpserver.Mount` 显式挂载，不进入 `transport/router` 路由表与 Session/CSRF 中间件。该包只依赖 `shared/contracts` 的窄端口（`ExternalActions`、`AgentCredentialAuthenticator`、`AIAgentDirectory`）与 `platform/ratelimit`，不 import 任何 `modules/*`；身份只来自 Bearer 凭证，业务门槛全部在 `agent` 模块的外部动作用例中执行。`/mcp` 前缀在 `internal/server` 的 `isAPIRequest` 中按接口处理，避免落入 SPA 回退。迁移 `0029_external_agent_mcp` 增加 `ai_profiles.agent_mode`、`ai_tasks` 外部动作列与 `ai_agent_credentials` 表。
+
+
 - 消费者在 `modules/<x>/app/port.go` 定义窄接口（如 `content/app` 的 `PostReader`、`social/app` 的 `Notifier`、`auth/app` 的 `UserWriter`）；生产者由组合根传入，不反向 import。
 - 跨模块命令/查询/结果结构放 `shared/contracts`（如 `ActorPostInput`、`CommentInput`、`NotificationInput`、`AuditEntry`、`JobEnqueue`、`SystemSettings`）；跨模块读取端口同样内嵌在发布接口里（如 `SocialService` 内嵌 `RelationReader` 与 `BookmarkReader`，content 经后者读取收藏 refs、social 持有收藏表）。群聊批次（`0025`）新增 `contracts/group.go`：`GroupAITrigger`（group→agent，群消息 @提及 成员 AI，事务提交后调用）、`GroupReader`（agent 侧读取 AI 的有效群成员资格/群快照/活跃群 ID 列表）、`GroupMessageWriter.WriteFromAI`（AI 群发言写入）；行为开关经 `contracts.BehaviorSettings.AllowGroupMessage` 传递；聊天文本公共限制（2000 字/64KiB/2 分钟撤回窗/预览截断）抽为 `internal/shared/chat` 纯函数，dm 与 group domain 共同引用。
 - 网盘协作沿用窄端口：`media/app.ContentPort` 增加按附件集合读取草稿/版本引用、按访问者与当前文章状态判断附件可读性、检查非公开/删除引用及精确解除等能力，由 content app 实现；`contracts.MediaService` 对 content 提供归属/用途/公开冲突校验与文章降级后的批量撤销公开。批量清理通过端口取回全部有效引用，不直接 JOIN content 表；管理后台附件关联只读投影同步改为基于草稿/版本关联。
@@ -245,7 +248,8 @@ cmd/server ──▶ internal/app
 
 | 日期 | 版本 | 变更内容 |
 | --- | --- | --- |
-| 2026-12-25 | 0.7.4 | 需求基线更新至 0.38.1：访问日志仅记录页面、`/api` 接口与健康检查——`transport/middleware.AccessLog` 对 `/assets/**` 与根目录非 HTML 静态文件跳过（缺失/过期静态资源同样不记录），`server/frontend.go` 在提供非 HTML 静态文件时调用 `middleware.SkipAccessLog` 标记跳过应用访问日志与独立 IP 访问日志；页面、`/api` 接口、健康检查与未登录请求保持记录；架构结构不变。 |
+| 2026-12-28 | 0.8.1 | 需求基线更新至 0.39.1：访问日志仅记录页面、`/api` 接口与健康检查——`transport/middleware.AccessLog` 对 `/assets/**` 与根目录非 HTML 静态文件跳过（缺失/过期静态资源同样不记录），`server/frontend.go` 在提供非 HTML 静态文件时调用 `middleware.SkipAccessLog` 标记跳过应用访问日志与独立 IP 访问日志；页面、`/api` 接口、健康检查与未登录请求保持记录；架构结构不变。 |
+| 2026-12-21 | 0.8.0 | §5 新增外部 Agent MCP 传输说明：`internal/transport/mcpserver` 根路径 `/mcp` 挂载、窄端口依赖、迁移 `0029`。 |
 | 2026-12-20 | 0.7.3 | 需求基线更新至 0.37.0：IP 访问日志由文件改为数据库存储——新增 `platform/accesslog`（独占 `timeline.access_logs` 写入、批量 CopyFrom、有界队列、逻辑清理）、`app.NewAccessLogStore` 组合根工厂与周期任务 `access_log_cleanup`（每小时，30 天前记录 `is_deleted=TRUE`，不物理 DELETE）；§6 错误规范日志条目改为数据库方案，§8 规则 4 登记 `platform/accesslog` 白名单；§7 路由基线更新为 163 条（GET 62 / AdminRead 20，新增 `GET /admin/access-logs`）；§9 补 `0028_access_logs`。 |
 | 2026-12-20 | 0.7.2 | 需求基线更新至 0.36.0：§7 路由策略同步未登录门禁——Optional 仅保留 `GET /auth/csrf`，Login 扩为全部业务只读（时间线、搜索、标签、帖子与历史、评论、主页、关注/粉丝、公开网盘、附件与衍生文件），游客仅可访问 `/auth/config`、`/auth/csrf`、`/auth/login`、`/auth/register`；路由基线 162 条与策略计数更新；§6 补充独立 IP 访问日志（`LOG_FILE` 同级 `access/yyyyMMdd/access.log`，JSON Lines，含 IP，保留 30 天，启动时与每小时自动清理过期目录）。 |
 | 2026-10-18 | 0.3.1 | 同步 ERROR 日志调用栈与 panic 恢复：§2 目录结构 `transport/middleware` 补 `Recovery`；§6 错误规范补充 ERROR 日志自动带完整调用栈（text 记录后多行缩进 / json `stack` 字段、首帧为业务调用点、WARN/INFO 与访问日志不附加）、HTTP 请求 panic 由 `transport/middleware.Recovery` 记录完整栈并返回统一 500 `internal_error`（已写出不覆盖、客户端断开按 WARN 无栈）、后台作业/周期任务 panic 记录完整栈；分层、依赖边界与数据所有权不变。 |

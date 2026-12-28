@@ -303,6 +303,12 @@ const routes: RouteRecordRaw[] = [
             component: () => import('../views/admin/AdminAITasksView.vue'),
             meta: { title: 'AI 任务' },
           },
+          {
+            path: 'agent',
+            name: 'admin-ai-agent',
+            component: () => import('../views/admin/AdminAIAgentView.vue'),
+            meta: { title: '外部 Agent' },
+          },
         ],
       },
       {

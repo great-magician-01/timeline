@@ -48,6 +48,7 @@ func (s *Store) exec(ctx context.Context) db.Executor {
 type AIState struct {
 	AIID         int64
 	IsEnabled    bool
+	AgentMode    string
 	CreatedAt    *time.Time
 	ProviderID   *int64
 	ProviderName string

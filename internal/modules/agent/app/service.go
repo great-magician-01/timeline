@@ -62,7 +62,9 @@ type TxRunner interface {
 // TaskStore 是 agent 任务仓储（*repo.Repo 直接满足）。
 type TaskStore interface {
 	InsertTask(ctx context.Context, in repo.TaskInsert) (bool, error)
+	InsertExternalTask(ctx context.Context, in repo.ExternalTaskInsert) (bool, error)
 	GetTask(ctx context.Context, taskID int64) (repo.Task, error)
+	GetTaskByIdempotencyKeyForUpdate(ctx context.Context, key string) (repo.Task, error)
 	ClaimTask(ctx context.Context, taskID int64, now time.Time, lease time.Duration) (repo.Task, bool, error)
 	UpdateTaskResult(ctx context.Context, in repo.TaskResultUpdate) error
 	SetTaskStatus(ctx context.Context, taskID int64, status, errorMessage string, finishedAt *time.Time) error
@@ -96,6 +98,11 @@ type CounterStore interface {
 type AIService interface {
 	contracts.AIService
 	ProfileEnabled(ctx context.Context, aiID int64) (bool, error)
+	// AgentMode 轻量读取 AI 的 Agent 模式（server / external）；资料缺失视为 server。
+	AgentMode(ctx context.Context, aiID int64) (string, error)
+	// LockAgentState 在当前事务内对 ai_profiles 行加锁并返回模式与启用状态；
+	// 外部动作用例与模式切换、停用 AI 通过同一行锁串行化。
+	LockAgentState(ctx context.Context, aiID int64) (contracts.AIAgentState, error)
 }
 
 // Deps 是 agent 模块的全部依赖。
@@ -112,8 +119,10 @@ type Deps struct {
 	Content contracts.ContentService
 	Social  contracts.SocialService
 	AI      AIService
-	Notices contracts.NoticeService
-	Users   contracts.UserReader
+	// CandidateScope 单帖候选范围判定（content 实现）；外部评论与回复使用。
+	CandidateScope contracts.CandidateScopeChecker
+	Notices        contracts.NoticeService
+	Users          contracts.UserReader
 	// Groups 读取群聊上下文与成员资格（group 实现）；GroupWriter 代发群消息。
 	// 群聊任务（@提及/自主发言）执行时依赖；未注入时群聊任务按配置错误拒绝。
 	Groups      contracts.GroupReader
@@ -220,8 +229,23 @@ func (s *Service) Enqueue(ctx context.Context, in EnqueueInput) (int64, bool, er
 	if !domain.ValidAction(in.ActionType) {
 		return 0, false, apperr.Validation("动作类型无效")
 	}
+	if in.TriggerType == domain.TriggerExternalMCP {
+		return 0, false, apperr.Validation("外部 Agent 动作不经服务端任务入队")
+	}
 	if in.ScheduledAt != nil && !in.ScheduledAt.After(s.now()) {
 		return 0, false, apperr.Validation("定时发布时间必须晚于当前时间")
+	}
+	// 权威守卫：external 模式下本地 Agent 是唯一驱动者，服务端不得再为该 AI 创建任务。
+	// 管理端手动生成、群聊 @提及、调度器与群聊自主发言全部经过本入口。
+	// AI 端口未装配只出现在精简的单元测试装配中，此时跳过模式守卫（组合根始终注入）。
+	if s.deps.AI != nil {
+		mode, modeErr := s.deps.AI.AgentMode(ctx, in.AID)
+		if modeErr != nil {
+			return 0, false, modeErr
+		}
+		if mode == contracts.AgentModeExternal {
+			return 0, false, apperr.Validation("该 AI 为外部 Agent 模式，不能创建服务端任务")
+		}
 	}
 	taskID, err := s.newID()
 	if err != nil {
@@ -336,37 +360,54 @@ func (s *Service) bumpCounter(ctx context.Context, aiID int64, action string, at
 	return s.deps.Counters.BumpActionCounter(ctx, id, aiID, action, clock.DayStart(at), at)
 }
 
-// limitReached 检查每日上限与冷却时间；返回非空字符串表示应跳过本次动作。
-func (s *Service) limitReached(ctx context.Context, aiID int64, behavior contracts.BehaviorSettings,
-	trigger, action string, at time.Time) (string, error) {
+// limitRejection 是每日上限 / 冷却校验的拒绝结果；Code 为空表示通过。
+type limitRejection struct {
+	Code    string
+	Message string
+}
+
+// checkActionLimits 检查每日动作上限、每日总上限与冷却时间；服务端任务与外部动作共用。
+// 返回的 Code 取外部动作错误码（daily_limit_reached / cooldown_active），服务端任务只使用 Message。
+func (s *Service) checkActionLimits(ctx context.Context, aiID int64, behavior contracts.BehaviorSettings,
+	trigger, action string, at time.Time) (limitRejection, error) {
 	if limit := domain.DailyLimit(behavior, action); limit > 0 {
 		count, err := s.deps.Counters.CountActions(ctx, aiID, action, clock.DayStart(at))
 		if err != nil {
-			return "", err
+			return limitRejection{}, err
 		}
 		if !domain.UnderDailyLimit(count, limit) {
-			return "已达到该动作的每日上限", nil
+			return limitRejection{Code: contracts.ExternalCodeDailyLimitReached, Message: "已达到该动作的每日上限"}, nil
 		}
 	}
 	if limit := domain.DailyLimit(behavior, "total"); limit > 0 {
 		total, err := s.deps.Counters.TotalActions(ctx, aiID, clock.DayStart(at))
 		if err != nil {
-			return "", err
+			return limitRejection{}, err
 		}
 		if !domain.UnderDailyLimit(total, limit) {
-			return "已达到每日动作总上限", nil
+			return limitRejection{Code: contracts.ExternalCodeDailyLimitReached, Message: "已达到每日动作总上限"}, nil
 		}
 	}
 	if behavior.CooldownSeconds > 0 && trigger != domain.TriggerRetry {
 		last, err := s.deps.Counters.LastSucceededAt(ctx, aiID, trigger)
 		if err != nil {
-			return "", err
+			return limitRejection{}, err
 		}
 		if last != nil && !domain.CooldownElapsed(*last, at, behavior.CooldownSeconds) {
-			return "冷却时间未到", nil
+			return limitRejection{Code: contracts.ExternalCodeCooldownActive, Message: "冷却时间未到"}, nil
 		}
 	}
-	return "", nil
+	return limitRejection{}, nil
+}
+
+// limitReached 检查每日上限与冷却时间；返回非空字符串表示应跳过本次动作。
+func (s *Service) limitReached(ctx context.Context, aiID int64, behavior contracts.BehaviorSettings,
+	trigger, action string, at time.Time) (string, error) {
+	rejection, err := s.checkActionLimits(ctx, aiID, behavior, trigger, action, at)
+	if err != nil {
+		return "", err
+	}
+	return rejection.Message, nil
 }
 
 // CancelPendingTasksForActor 实现 contracts.AgentService：取消某个 AI 账号的待执行任务。

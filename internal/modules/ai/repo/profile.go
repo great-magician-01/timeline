@@ -13,7 +13,7 @@ import (
 
 // profileColumns 是 ai_profiles 的行列清单。
 const profileColumns = `background, personality, core_values, language_style, topics,
-	target_language, taboos, system_prompt, is_enabled, created_at, updated_at`
+	target_language, taboos, system_prompt, is_enabled, agent_mode, created_at, updated_at`
 
 // GetProfile 读取 AI 身份资料；不存在时返回 pgx.ErrNoRows。
 func (s *Store) GetProfile(ctx context.Context, aiID int64) (domain.Profile, error) {
@@ -22,7 +22,7 @@ func (s *Store) GetProfile(ctx context.Context, aiID int64) (domain.Profile, err
 		`SELECT `+profileColumns+` FROM ai_profiles WHERE user_id = $1`, aiID,
 	).Scan(&profile.Background, &profile.Personality, &profile.CoreValues, &profile.LanguageStyle,
 		&profile.Topics, &profile.TargetLanguage, &profile.Taboos, &profile.SystemPrompt,
-		&profile.IsEnabled, &profile.CreatedAt, &profile.UpdatedAt)
+		&profile.IsEnabled, &profile.AgentMode, &profile.CreatedAt, &profile.UpdatedAt)
 	return profile, normalizeNotFound(err)
 }
 
@@ -31,8 +31,8 @@ func (s *Store) UpsertProfile(ctx context.Context, profile domain.Profile, at ti
 	_, err := s.exec(ctx).Exec(ctx, `
 		INSERT INTO ai_profiles (
 			user_id, background, personality, core_values, language_style, topics,
-			target_language, taboos, system_prompt, is_enabled, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
+			target_language, taboos, system_prompt, is_enabled, agent_mode, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
 		ON CONFLICT (user_id) DO UPDATE SET
 			background = EXCLUDED.background,
 			personality = EXCLUDED.personality,
@@ -42,10 +42,11 @@ func (s *Store) UpsertProfile(ctx context.Context, profile domain.Profile, at ti
 			target_language = EXCLUDED.target_language,
 			taboos = EXCLUDED.taboos,
 			system_prompt = EXCLUDED.system_prompt,
+			agent_mode = EXCLUDED.agent_mode,
 			updated_at = EXCLUDED.updated_at`,
 		profile.UserID, profile.Background, profile.Personality, profile.CoreValues,
 		profile.LanguageStyle, profile.Topics, profile.TargetLanguage, profile.Taboos,
-		profile.SystemPrompt, profile.IsEnabled, at)
+		profile.SystemPrompt, profile.IsEnabled, domain.NormalizeAgentMode(profile.AgentMode), at)
 	return err
 }
 
@@ -194,7 +195,7 @@ func (s *Store) ListAIStates(ctx context.Context, aiIDs []int64) (map[int64]AISt
 		return states, nil
 	}
 	rows, err := s.exec(ctx).Query(ctx, `
-		SELECT u.id, COALESCE(p.is_enabled, FALSE), p.created_at,
+		SELECT u.id, COALESCE(p.is_enabled, FALSE), COALESCE(p.agent_mode, 'server'), p.created_at,
 		       ms.provider_id, COALESCE(pr.name, ''),
 		       COALESCE(NULLIF(ms.model_override, ''), COALESCE(pr.default_model, ''))
 		FROM ai_profiles p
@@ -208,7 +209,7 @@ func (s *Store) ListAIStates(ctx context.Context, aiIDs []int64) (map[int64]AISt
 	defer rows.Close()
 	for rows.Next() {
 		var state AIState
-		if err := rows.Scan(&state.AIID, &state.IsEnabled, &state.CreatedAt,
+		if err := rows.Scan(&state.AIID, &state.IsEnabled, &state.AgentMode, &state.CreatedAt,
 			&state.ProviderID, &state.ProviderName, &state.Model); err != nil {
 			return nil, err
 		}
@@ -217,14 +218,15 @@ func (s *Store) ListAIStates(ctx context.Context, aiIDs []int64) (map[int64]AISt
 	return states, rows.Err()
 }
 
-// EnabledAIIDs 返回给定候选 AI 中启用的 ID（调度器使用）。
+// EnabledAIIDs 返回给定候选 AI 中启用且为 server 模式的 ID（调度器使用）。
+// external 模式由本地 Agent 驱动，不参与服务端调度。
 func (s *Store) EnabledAIIDs(ctx context.Context, aiIDs []int64) ([]int64, error) {
 	if len(aiIDs) == 0 {
 		return nil, nil
 	}
 	rows, err := s.exec(ctx).Query(ctx, `
 		SELECT user_id FROM ai_profiles
-		WHERE user_id = ANY($1) AND is_enabled
+		WHERE user_id = ANY($1) AND is_enabled AND agent_mode = 'server'
 		ORDER BY user_id DESC`, aiIDs)
 	if err != nil {
 		return nil, err

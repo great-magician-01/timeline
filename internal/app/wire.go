@@ -47,6 +47,7 @@ import (
 	platformsettings "github.com/great-magician-01/timeline/internal/platform/settings"
 	"github.com/great-magician-01/timeline/internal/platform/storage"
 	"github.com/great-magician-01/timeline/internal/shared/contracts"
+	"github.com/great-magician-01/timeline/internal/transport/mcpserver"
 	"github.com/great-magician-01/timeline/internal/transport/router"
 )
 
@@ -65,6 +66,7 @@ const (
 	logModuleAgent    = "agent"
 	logModuleAdmin    = "admin"
 	logModuleRealtime = "realtime"
+	logModuleMCP      = "mcp"
 )
 
 // 延迟绑定包装：content/social/media/notice/agent 之间存在构造环，
@@ -271,6 +273,7 @@ func New(cfg *config.Config, log *slog.Logger, readiness *db.Readiness, ids IDGe
 		Content:        contentApp,
 		Social:         socialApp,
 		AI:             aiApp,
+		CandidateScope: contentApp,
 		Notices:        noticeApp,
 		Users:          authApp,
 		Groups:         groupApp,
@@ -324,6 +327,16 @@ func New(cfg *config.Config, log *slog.Logger, readiness *db.Readiness, ids IDGe
 		Realtime: realtimehttp.New(realtimeapp.New(realtimeapp.Deps{Broker: notifyBroker}), moduleLog(logModuleRealtime)),
 	}
 	router.Register(engine, handlers, readiness)
+
+	// ── 外部 Agent MCP 端点（/mcp，根路径）──
+	// 显式注册路由，避免落入前端 SPA 回退；客户端 IP 取 gin 的受信代理解析结果。
+	mcpServer := mcpserver.New(mcpserver.Deps{
+		Actions:   agentApp,
+		Auth:      aiApp,
+		Directory: aiApp,
+		Log:       moduleLog(logModuleMCP),
+	})
+	mcpserver.Mount(engine, mcpServer.Handler())
 
 	// ── 作业与周期任务 ──
 	registerJobs(jobRunner, contentApp, mediaApp, agentApp, accessLog, clk, moduleLog(logModuleJobs))

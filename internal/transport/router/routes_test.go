@@ -13,8 +13,9 @@ import (
 // 群聊新增 16 条后为 149 条（GET 58 / POST 91）；
 // 个人网盘与文章附件精确解除新增 11 条后为 160 条（GET 61 / POST 99）；
 // 注册审核通过/拒绝新增 2 条后为 162 条（GET 61 / POST 101）；
-// 管理端 IP 访问日志新增 1 条后为 163 条（GET 62 / POST 101）。
-const baselineRouteCount = 163
+// 管理端 IP 访问日志新增 1 条后为 163 条（GET 62 / POST 101）；
+// 外部 Agent 新增 4 条（GET 凭证列表 1 / POST 模式切换、签发、吊销 3）后为 167 条（GET 63 / POST 104）。
+const baselineRouteCount = 167
 
 func TestRouteTableBaselineAndPolicies(t *testing.T) {
 	routes := Routes()
@@ -55,8 +56,8 @@ func TestRouteTableBaselineAndPolicies(t *testing.T) {
 		}
 	}
 
-	if methods[http.MethodGet] != 62 || methods[http.MethodPost] != 101 {
-		t.Fatalf("方法分布 = GET %d / POST %d，期望 62 / 101",
+	if methods[http.MethodGet] != 63 || methods[http.MethodPost] != 104 {
+		t.Fatalf("方法分布 = GET %d / POST %d，期望 63 / 104",
 			methods[http.MethodGet], methods[http.MethodPost])
 	}
 
@@ -66,8 +67,8 @@ func TestRouteTableBaselineAndPolicies(t *testing.T) {
 		GuestWrite:      2,
 		Login:           40,
 		HumanWrite:      63,
-		AdminRead:       20,
-		AdminWrite:      34,
+		AdminRead:       21,
+		AdminWrite:      37,
 		SuperAdminWrite: 2,
 	}
 	for policy, want := range wantPolicy {

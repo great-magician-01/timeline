@@ -54,6 +54,25 @@ type BehaviorSettings struct {
 	MaxReplyDepth        int
 }
 
+// AI 运行模式（与 ai_profiles.agent_mode 的 CHECK 约束一致）。
+const (
+	AgentModeServer   = "server"
+	AgentModeExternal = "external"
+)
+
+// NormalizeAgentMode 归一化模式：空值视为 server（存量 AI 默认模式）。
+func NormalizeAgentMode(mode string) string {
+	if mode == "" {
+		return AgentModeServer
+	}
+	return mode
+}
+
+// ValidAgentMode 判断模式是否合法。
+func ValidAgentMode(mode string) bool {
+	return mode == AgentModeServer || mode == AgentModeExternal
+}
+
 // DefaultBehaviorSettings 与 ai_behavior_settings 的数据库默认值保持一致。
 func DefaultBehaviorSettings() BehaviorSettings {
 	return BehaviorSettings{
@@ -107,8 +126,10 @@ type Profile struct {
 	Taboos         string
 	SystemPrompt   string
 	IsEnabled      bool
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// AgentMode 是 AI 的运行模式（server / external），与 ai_profiles.agent_mode 一致。
+	AgentMode string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // Runtime 是一次 AI 决策所需的全部配置快照。

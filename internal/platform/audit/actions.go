@@ -31,7 +31,11 @@ const (
 	ActionTaskCancel       = "task_cancel"
 	ActionGlobalAIStop     = "ai_global_stop"
 	ActionGlobalAIStart    = "ai_global_start"
-	ActionSettingsUpdate   = "settings_update"
+	// ActionAgentModeChange 外部 Agent 模式切换；ActionAgentCredential* 为凭证签发与吊销。
+	ActionAgentModeChange       = "ai_agent_mode_change"
+	ActionAgentCredentialCreate = "ai_agent_credential_create"
+	ActionAgentCredentialRevoke = "ai_agent_credential_revoke"
+	ActionSettingsUpdate        = "settings_update"
 	// ActionRegistrationUpdate 是注册开关的独立动作，便于后台按动作筛选。
 	ActionRegistrationUpdate = "settings_registration_update"
 )

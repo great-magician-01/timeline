@@ -110,6 +110,7 @@ type aiBehaviorResponse struct {
 type aiListItem struct {
 	User         view.UserBriefResponse `json:"user"`
 	IsEnabled    bool                   `json:"is_enabled"`
+	AgentMode    string                 `json:"agent_mode"`
 	ProviderID   *string                `json:"provider_id"`
 	ProviderName string                 `json:"provider_name"`
 	Model        string                 `json:"model"`
@@ -122,6 +123,7 @@ type aiDetailResponse struct {
 	ID           string                 `json:"id"`
 	User         view.UserBriefResponse `json:"user"`
 	Bio          string                 `json:"bio"`
+	AgentMode    string                 `json:"agent_mode"`
 	Profile      aiProfileResponse      `json:"profile"`
 	Model        aiModelResponse        `json:"model"`
 	Behavior     aiBehaviorResponse     `json:"behavior"`
@@ -231,6 +233,7 @@ func detailView(detail app.AIDetail) aiDetailResponse {
 		ID:           httpx.FormatID(detail.User.ID),
 		User:         view.UserBriefResponseFor(detail.User),
 		Bio:          detail.Bio,
+		AgentMode:    detail.AgentMode,
 		Profile:      profileView(detail.Profile),
 		Model:        modelView(detail.Model),
 		Behavior:     behaviorView(detail.Behavior, detail.BehaviorAt),

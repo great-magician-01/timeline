@@ -72,6 +72,7 @@ func (s *Service) ListAIs(ctx context.Context, filter AIFilter) (AIList, error) 
 		items = append(items, AIListItem{
 			User:         model.UserBriefFromUser(user),
 			IsEnabled:    state.IsEnabled,
+			AgentMode:    domain.NormalizeAgentMode(state.AgentMode),
 			ProviderID:   state.ProviderID,
 			ProviderName: state.ProviderName,
 			Model:        state.Model,
@@ -117,6 +118,7 @@ func (s *Service) ListAIs(ctx context.Context, filter AIFilter) (AIList, error) 
 // CreateAIInput 是创建 AI 用户的请求数据。
 type CreateAIInput struct {
 	Identity         domain.CreateInput
+	AgentMode        string
 	ProviderID       string
 	ModelOverride    string
 	GenerationParams json.RawMessage
@@ -128,9 +130,17 @@ type CreateAIInput struct {
 func (s *Service) CreateAI(ctx context.Context, adminID int64, in CreateAIInput) (AIDetail, error) {
 	identity := domain.TrimCreateInput(in.Identity)
 	details := domain.ValidateCreate(identity)
+	agentMode := domain.NormalizeAgentMode(strings.TrimSpace(in.AgentMode))
+	if !domain.ValidAgentMode(agentMode) {
+		details["agent_mode"] = "Agent 模式只能是 server 或 external"
+	}
 	providerID, err := parseProviderIDValue(in.ProviderID)
 	if err != nil {
-		details["provider_id"] = err.Error()
+		// external 模式不要求模型接口预设；仅当显式传入无效值时报告错误。
+		if agentMode != domain.AgentModeExternal || strings.TrimSpace(in.ProviderID) != "" {
+			details["provider_id"] = err.Error()
+		}
+		providerID = 0
 	}
 	params, err := domain.ParseGenerationParamsInput(in.GenerationParams)
 	if err != nil {
@@ -157,13 +167,17 @@ func (s *Service) CreateAI(ctx context.Context, adminID int64, in CreateAIInput)
 	at := s.now()
 	var detail AIDetail
 	err = s.withTx(ctx, func(txCtx context.Context) error {
-		providerOK, err := s.repo.EnabledProviderExists(txCtx, providerID)
-		if err != nil {
-			return internalError(err, "校验模型接口预设失败")
-		}
-		if !providerOK {
-			return apperr.Validation("模型接口预设不存在或未启用").
-				WithDetails(map[string]string{"provider_id": "模型接口预设不存在或未启用"})
+		var providerPtr *int64
+		if providerID > 0 {
+			providerOK, err := s.repo.EnabledProviderExists(txCtx, providerID)
+			if err != nil {
+				return internalError(err, "校验模型接口预设失败")
+			}
+			if !providerOK {
+				return apperr.Validation("模型接口预设不存在或未启用").
+					WithDetails(map[string]string{"provider_id": "模型接口预设不存在或未启用"})
+			}
+			providerPtr = &providerID
 		}
 		user, err := s.deps.Auth.CreateAIUser(txCtx, contracts.CreateAIUserInput{
 			Username: identity.Username,
@@ -190,11 +204,12 @@ func (s *Service) CreateAI(ctx context.Context, adminID int64, in CreateAIInput)
 			Taboos:         identity.Taboos,
 			SystemPrompt:   identity.SystemPrompt,
 			IsEnabled:      isEnabled,
+			AgentMode:      agentMode,
 		}, at); err != nil {
 			return internalError(err, "创建 AI 身份资料失败")
 		}
 		if err := s.repo.UpsertModelSettings(txCtx, aiID, domain.ModelSettings{
-			ProviderID:     &providerID,
+			ProviderID:     providerPtr,
 			ModelOverride:  strings.TrimSpace(in.ModelOverride),
 			TimeoutSeconds: 60,
 		}, paramsJSON, at); err != nil {
@@ -204,7 +219,7 @@ func (s *Service) CreateAI(ctx context.Context, adminID int64, in CreateAIInput)
 			return internalError(err, "创建 AI 行为设置失败")
 		}
 		if err := s.writeAudit(txCtx, adminID, contracts.AuditActionAICreate, targetAI, &aiID,
-			map[string]any{"username": identity.Username, "provider_id": formatID(providerID)}, at); err != nil {
+			map[string]any{"username": identity.Username, "provider_id": providerDetail(providerID), "agent_mode": agentMode}, at); err != nil {
 			return err
 		}
 		detail, err = s.loadAIDetail(txCtx, aiID)
@@ -286,6 +301,8 @@ type UpdateAIModelInput struct {
 	ModelOverride         *string
 	GenerationParams      json.RawMessage
 	RequestTimeoutSeconds *int
+	// ClearProvider 清除模型接口预设（仅 external 模式允许）。
+	ClearProvider bool
 }
 
 // UpdateAIModel 更新接口预设、模型覆盖、生成参数与请求超时。
@@ -293,6 +310,9 @@ func (s *Service) UpdateAIModel(ctx context.Context, adminID, aiID int64, in Upd
 	details := map[string]string{}
 	if in.RequestTimeoutSeconds != nil && (*in.RequestTimeoutSeconds < 5 || *in.RequestTimeoutSeconds > 600) {
 		details["request_timeout_seconds"] = "请求超时必须在 5-600 秒之间"
+	}
+	if in.ClearProvider && in.ProviderID != nil {
+		details["provider_id"] = "不能同时指定模型接口预设与清除预设"
 	}
 	paramsProvided := len(in.GenerationParams) > 0
 	var params domain.GenerationParams
@@ -331,7 +351,18 @@ func (s *Service) UpdateAIModel(ctx context.Context, adminID, aiID int64, in Upd
 		if err != nil && !errors.Is(err, repo.ErrNotFound) {
 			return internalError(err, "读取 AI 模型设置失败")
 		}
-		if providerID != nil {
+		if in.ClearProvider {
+			// 清除预设仅允许 external 模式：服务端模式没有模型接口预设无法产出内容。
+			mode, modeErr := s.repo.GetAgentMode(txCtx, aiID)
+			if modeErr != nil {
+				return internalError(modeErr, "读取 Agent 模式失败")
+			}
+			if domain.NormalizeAgentMode(mode) != domain.AgentModeExternal {
+				return apperr.Validation("服务端模式必须保留模型接口预设").
+					WithDetails(map[string]string{"provider_id": "服务端模式必须保留模型接口预设"})
+			}
+			current.ProviderID = nil
+		} else if providerID != nil {
 			providerOK, err := s.repo.EnabledProviderExists(txCtx, *providerID)
 			if err != nil {
 				return internalError(err, "校验模型接口预设失败")
@@ -492,6 +523,7 @@ func (s *Service) loadAIDetail(ctx context.Context, aiID int64) (AIDetail, error
 		return AIDetail{}, internalError(err, "读取 AI 身份资料失败")
 	}
 	detail.Profile = profile
+	detail.AgentMode = domain.NormalizeAgentMode(profile.AgentMode)
 
 	modelSettings, err := s.repo.GetModelSettings(ctx, aiID)
 	if errors.Is(err, repo.ErrNotFound) {
@@ -525,6 +557,14 @@ func (s *Service) loadAIDetail(ctx context.Context, aiID int64) (AIDetail, error
 	}
 	detail.MemoryCounts = MemoryCounts{Recent: recent, LongTerm: longTerm}
 	return detail, nil
+}
+
+// providerDetail 把预设 ID 转为审计明细值；0 表示未指定（external 模式允许）。
+func providerDetail(providerID int64) string {
+	if providerID <= 0 {
+		return ""
+	}
+	return formatID(providerID)
 }
 
 // parseProviderIDValue 解析请求中的 provider_id（雪花 ID 字符串）。

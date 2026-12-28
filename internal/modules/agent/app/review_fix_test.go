@@ -193,6 +193,14 @@ func (f *fakeAI) ProfileEnabled(_ context.Context, aiID int64) (bool, error) {
 	return f.runtime.Profile.IsEnabled, nil
 }
 
+func (f *fakeAI) AgentMode(_ context.Context, _ int64) (string, error) {
+	return f.runtime.AgentMode, nil
+}
+
+func (f *fakeAI) LockAgentState(_ context.Context, aiID int64) (contracts.AIAgentState, error) {
+	return contracts.AIAgentState{AIID: aiID, Mode: f.runtime.AgentMode, Enabled: f.runtime.Profile.IsEnabled}, nil
+}
+
 func (f *fakeAI) InvalidateBySource(_ context.Context, in contracts.InvalidateBySourceInput) error {
 	f.invalidated = append(f.invalidated, in)
 	return nil
@@ -210,11 +218,14 @@ func (f *fakeAI) InvalidateMemoriesBySources(
 
 type fakeTasks struct {
 	TaskStore
-	pending      []repo.Task
-	running      []repo.Task
-	tasks        map[int64]repo.Task
-	statuses     map[int64]string
-	getTaskCalls int
+	pending           []repo.Task
+	running           []repo.Task
+	tasks             map[int64]repo.Task
+	statuses          map[int64]string
+	getTaskCalls      int
+	externalInserted  []repo.ExternalTaskInsert
+	externalInsertErr error
+	externalLockReads int
 }
 
 func (f *fakeTasks) ListPendingTasks(_ context.Context, _ int) ([]repo.Task, error) {
@@ -275,7 +286,58 @@ func (f *fakeTasks) UpdateTaskResult(_ context.Context, in repo.TaskResultUpdate
 		f.statuses = map[int64]string{}
 	}
 	f.statuses[in.TaskID] = in.Status
+	if task, ok := f.tasks[in.TaskID]; ok {
+		task.Status = in.Status
+		if in.ActionType != "" {
+			task.ActionType = in.ActionType
+		}
+		task.DecisionSummary = in.DecisionSummary
+		task.TargetType = in.TargetType
+		task.TargetID = in.TargetID
+		task.ResultRefType = in.ResultRefType
+		task.ResultRefID = in.ResultRefID
+		task.Error = in.Error
+		finishedAt := in.FinishedAt
+		task.FinishedAt = &finishedAt
+		f.tasks[in.TaskID] = task
+	}
 	return nil
+}
+
+// InsertExternalTask 模拟外部动作占位：同幂等键已存在时返回 inserted=false。
+func (f *fakeTasks) InsertExternalTask(_ context.Context, in repo.ExternalTaskInsert) (bool, error) {
+	if f.externalInsertErr != nil {
+		return false, f.externalInsertErr
+	}
+	if f.tasks == nil {
+		f.tasks = map[int64]repo.Task{}
+	}
+	for _, existing := range f.tasks {
+		if existing.IdempotencyKey == in.IdempotencyKey {
+			return false, nil
+		}
+	}
+	f.externalInserted = append(f.externalInserted, in)
+	startedAt := in.StartedAt
+	f.tasks[in.ID] = repo.Task{
+		ID: in.ID, AIID: in.AIID, TriggerType: domain.TriggerExternalMCP,
+		TriggerRefType: in.TriggerRefType, TriggerRefID: in.TriggerRefID, ActionType: in.ActionType,
+		Status: domain.TaskStatusRunning, TargetType: in.TargetType, TargetID: in.TargetID,
+		IdempotencyKey: in.IdempotencyKey, ExternalRequestHash: in.RequestHash,
+		ExternalCredentialID: &in.CredentialID, StartedAt: &startedAt, CreatedAt: in.CreatedAt,
+	}
+	return true, nil
+}
+
+// GetTaskByIdempotencyKeyForUpdate 模拟按幂等键加锁重读。
+func (f *fakeTasks) GetTaskByIdempotencyKeyForUpdate(_ context.Context, key string) (repo.Task, error) {
+	f.externalLockReads++
+	for _, task := range f.tasks {
+		if task.IdempotencyKey == key {
+			return task, nil
+		}
+	}
+	return repo.Task{}, apperr.NotFound("AI 任务不存在")
 }
 
 type fakeJobs struct {

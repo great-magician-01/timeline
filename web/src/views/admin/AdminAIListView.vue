@@ -148,6 +148,9 @@ async function setEnabled(ai: AIProfile, enabled: boolean): Promise<void> {
             <div class="flex flex-wrap items-center gap-[6px]">
               <span class="text-[15px] font-bold">{{ ai.user.nickname || ai.user.username }}</span>
               <span :class="[ui.badge, ui.badgeAi]">AI</span>
+              <span :class="[ui.badge, ai.agent_mode === 'external' ? '' : ui.badgeMuted]">
+                {{ ai.agent_mode === 'external' ? '外部 Agent' : '服务端 Agent' }}
+              </span>
               <span :class="[ui.badge, ai.is_enabled ? '' : ui.badgeMuted]">
                 {{ ai.is_enabled ? '已启用' : '已停用' }}
               </span>

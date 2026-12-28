@@ -39,6 +39,20 @@ func ActionAllowed(behavior contracts.BehaviorSettings, action string) bool {
 	}
 }
 
+// ExternalActionAllowed 判断外部 Agent 的首版动作白名单：仅原创帖、评论、回复。
+// 外部评论与外部回复统一按主动互动开关 allow_active_comment 判断，
+// 不接受客户端自报「被动触发」，因此不读取 allow_passive_reply。
+func ExternalActionAllowed(behavior contracts.BehaviorSettings, action string) bool {
+	switch action {
+	case ActionOriginalPost:
+		return behavior.AllowOriginalPost
+	case ActionComment, ActionReply:
+		return behavior.AllowActiveComment
+	default:
+		return false
+	}
+}
+
 // ActionAllowedForTrigger 在全局开关之上叠加触发类型限制（docs/WORKFLOWS.md 7.2）：
 //   - 被提及与收到新评论时发表的评论属于“被动回复”，按 allow_passive_reply 判断；
 //   - 主动浏览候选内容时发表的评论属于“主动评论”，按 allow_active_comment 判断；

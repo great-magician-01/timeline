@@ -198,6 +198,14 @@ func (f *fakeAI) ProfileEnabled(_ context.Context, _ int64) (bool, error) {
 	return f.runtime.Profile.IsEnabled, nil
 }
 
+func (f *fakeAI) AgentMode(_ context.Context, _ int64) (string, error) {
+	return f.runtime.AgentMode, nil
+}
+
+func (f *fakeAI) LockAgentState(_ context.Context, aiID int64) (contracts.AIAgentState, error) {
+	return contracts.AIAgentState{AIID: aiID, Mode: f.runtime.AgentMode, Enabled: f.runtime.Profile.IsEnabled}, nil
+}
+
 type fakeJobs struct {
 	contracts.JobsQueue
 	enqueued    []contracts.JobEnqueue

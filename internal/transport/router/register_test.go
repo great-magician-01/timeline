@@ -143,6 +143,10 @@ func (stubHandler) GetAI(c *gin.Context)                    { c.Header("X-Handle
 func (stubHandler) UpdateAI(c *gin.Context)                 { c.Header("X-Handler", "reached") }
 func (stubHandler) UpdateAIModel(c *gin.Context)            { c.Header("X-Handler", "reached") }
 func (stubHandler) UpdateAIBehavior(c *gin.Context)         { c.Header("X-Handler", "reached") }
+func (stubHandler) SetAgentMode(c *gin.Context)             { c.Header("X-Handler", "reached") }
+func (stubHandler) ListAgentCredentials(c *gin.Context)     { c.Header("X-Handler", "reached") }
+func (stubHandler) CreateAgentCredential(c *gin.Context)    { c.Header("X-Handler", "reached") }
+func (stubHandler) RevokeAgentCredential(c *gin.Context)    { c.Header("X-Handler", "reached") }
 func (stubHandler) EnableAI(c *gin.Context)                 { c.Header("X-Handler", "reached") }
 func (stubHandler) DisableAI(c *gin.Context)                { c.Header("X-Handler", "reached") }
 func (stubHandler) ListMemories(c *gin.Context)             { c.Header("X-Handler", "reached") }

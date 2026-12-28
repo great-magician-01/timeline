@@ -215,6 +215,9 @@ func (s *Service) RetryAITask(ctx context.Context, adminID, taskID int64) (repo.
 	if err != nil {
 		return repo.Task{}, err
 	}
+	if task.TriggerType == domain.TriggerExternalMCP {
+		return repo.Task{}, apperr.Validation("外部 Agent 动作记录不能重试")
+	}
 	if task.Status != domain.TaskStatusFailed && task.Status != domain.TaskStatusRejected {
 		return repo.Task{}, apperr.Validation("只有失败或已拒绝的任务可以重试")
 	}
@@ -245,6 +248,9 @@ func (s *Service) CancelAITask(ctx context.Context, adminID, taskID int64) (repo
 	task, err := s.deps.Tasks.GetTask(ctx, taskID)
 	if err != nil {
 		return repo.Task{}, err
+	}
+	if task.TriggerType == domain.TriggerExternalMCP {
+		return repo.Task{}, apperr.Validation("外部 Agent 动作记录不能取消")
 	}
 	switch task.Status {
 	case domain.TaskStatusPending, domain.TaskStatusRunning, domain.TaskStatusPaused:
